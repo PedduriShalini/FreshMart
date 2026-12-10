@@ -73,40 +73,11 @@ function formatPrice(price) {
   });
 }
 
-function getPackageOptions(product) {
-  return Array.isArray(product.packageOptions) ? product.packageOptions : [];
-}
-
-function getSelectedPackage(product, selectedId) {
-  const options = getPackageOptions(product);
-
-  if (options.length === 0) {
-    return null;
-  }
-
-  return (
-    options.find((option) => String(option._id) === String(selectedId)) ||
-    options[0]
-  );
-}
-
-function getPriceDetails(product, selectedPackage) {
-  const originalPrice = Number(
-    selectedPackage ? selectedPackage.price : product.price,
-  );
-
-  const discountPercent = Number(product.discountPercent) || 0;
-
-  const discountedPrice = Number(
-    selectedPackage
-      ? (selectedPackage.discountedPrice ?? originalPrice)
-      : (product.discountedPrice ?? originalPrice),
-  );
-
+function getPriceDetails(product) {
   return {
-    originalPrice,
-    discountPercent,
-    discountedPrice,
+    originalPrice: Number(product.price),
+    discountPercent: Number(product.discountPercent) || 0,
+    discountedPrice: Number(product.discountedPrice ?? product.price)
   };
 }
 
@@ -117,34 +88,13 @@ function ShopProductCard({
   increaseQuantity,
   decreaseQuantity,
 }) {
-  const packageOptions = getPackageOptions(product);
-
-  const [selectedPackageId, setSelectedPackageId] = useState(
-    packageOptions[0]?._id ? String(packageOptions[0]._id) : "",
-  );
-
-  const selectedPackage = getSelectedPackage(product, selectedPackageId);
-
-  const activePackageId = selectedPackage ? String(selectedPackage._id) : null;
-
-  const cartKey = `${product._id}:${activePackageId || "standard"}`;
-
-  const cartItem = cartItems.find((item) => item.cartKey === cartKey);
-
-  const stock =
-    Number(selectedPackage ? selectedPackage.stock : product.stock) || 0;
-
-  const { originalPrice, discountPercent, discountedPrice } = getPriceDetails(
-    product,
-    selectedPackage,
-  );
-
-  const packageLabel = selectedPackage
-    ? `${selectedPackage.size} ${selectedPackage.unit}`
-    : "";
+  const cartKey = product._id + ":standard";
+  const cartItem = cartItems.find(item => item.cartKey === cartKey);
+  const stock = Number(product.stock) || 0;
+  const { originalPrice, discountPercent, discountedPrice } = getPriceDetails(product);
 
   function handleAdd() {
-    addToCart(product, activePackageId);
+    addToCart(product);
   }
 
   return (
@@ -180,33 +130,6 @@ function ShopProductCard({
             <p className="text-muted mb-2">{product.description}</p>
           )}
 
-          {packageOptions.length > 0 && (
-            <div className="mb-3">
-              <label
-                htmlFor={`package-${product._id}`}
-                className="form-label small fw-semibold mb-1"
-              >
-                Select Package Size
-              </label>
-
-              <select
-                id={`package-${product._id}`}
-                className="form-select form-select-sm"
-                value={activePackageId || ""}
-                onChange={(event) => setSelectedPackageId(event.target.value)}
-                style={{ maxWidth: "220px" }}
-              >
-                {packageOptions.map((option) => (
-                  <option key={option._id} value={String(option._id)}>
-                    {option.size} {option.unit}
-                    {" — "}₹
-                    {formatPrice(option.discountedPrice ?? option.price)}
-                    {Number(option.stock) <= 0 ? " (Out of Stock)" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
 
           <div className="d-flex align-items-center gap-2 flex-wrap mb-2">
             <h5 className="fw-bold text-success mb-0">
@@ -224,9 +147,6 @@ function ShopProductCard({
             )}
           </div>
 
-          {packageLabel && (
-            <p className="small text-muted mb-1">Price for {packageLabel}</p>
-          )}
 
           <small className={stock > 0 ? "text-success" : "text-danger"}>
             {stock > 0 ? `In Stock (${stock} available)` : "Out of Stock"}
@@ -240,7 +160,7 @@ function ShopProductCard({
               className="btn btn-success"
               disabled={stock <= 0}
               onClick={handleAdd}
-              aria-label={`Add ${product.name} ${packageLabel || ""} to cart`}
+              aria-label={`Add ${product.name} to cart`}
             >
               <i className="bi bi-plus-lg me-1"></i>
               Add
@@ -251,9 +171,7 @@ function ShopProductCard({
                 type="button"
                 className="btn btn-success btn-sm"
                 onClick={() => decreaseQuantity(cartKey)}
-                aria-label={`Decrease ${product.name} ${
-                  packageLabel || ""
-                } quantity`}
+                aria-label={`Decrease ${product.name} quantity`}
               >
                 −
               </button>
@@ -265,20 +183,13 @@ function ShopProductCard({
                 className="btn btn-success btn-sm"
                 disabled={cartItem.quantity >= stock}
                 onClick={() => increaseQuantity(cartKey)}
-                aria-label={`Increase ${product.name} ${
-                  packageLabel || ""
-                } quantity`}
+                aria-label={`Increase ${product.name} quantity`}
               >
                 +
               </button>
             </div>
           )}
 
-          {cartItem && packageLabel && (
-            <p className="small text-muted mt-2 mb-0">
-              {packageLabel} selected
-            </p>
-          )}
         </div>
       </div>
     </div>
@@ -389,20 +300,8 @@ function ShopProducts() {
         selectedStore === "All Stores" ||
         productStore === normalize(selectedStore);
 
-      // A product matches the price filter if at least
-      // one of its package sizes is within the limit.
-      const packageOptions = getPackageOptions(product);
-
-      const availablePrices =
-        packageOptions.length > 0
-          ? packageOptions.map((option) =>
-              Number(option.discountedPrice ?? option.price),
-            )
-          : [Number(product.discountedPrice ?? product.price)];
-
-      const priceMatch = availablePrices.some(
-        (price) => Number.isFinite(price) && price >= 0 && price <= maxPrice,
-      );
+      const price = Number(product.discountedPrice ?? product.price);
+      const priceMatch = Number.isFinite(price) && price >= 0 && price <= maxPrice;
 
       return categoryMatch && searchMatch && storeMatch && priceMatch;
     });

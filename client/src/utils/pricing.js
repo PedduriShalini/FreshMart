@@ -75,135 +75,15 @@ export function calculateDiscountedPrice(
   );
 }
 
-// Get all package options for a product.
-export function getPackageOptions(product) {
-  if (!product) {
-    return [];
-  }
-
-  return Array.isArray(product.packageOptions)
-    ? product.packageOptions
-    : [];
-}
-
-// Get the selected package.
-// When no ID is supplied, select the first package.
-export function getSelectedPackage(
-  product,
-  packageOptionId = null
-) {
-  const options = getPackageOptions(product);
-
-  if (options.length === 0) {
-    return null;
-  }
-
-  if (packageOptionId) {
-    return (
-      options.find(
-        (option) =>
-          String(option._id) ===
-          String(packageOptionId)
-      ) || null
-    );
-  }
-
-  return options[0];
-}
-
-// Convert package details into readable text.
-export function getPackageLabel(
-  packageOption
-) {
-  if (!packageOption) {
-    return "Standard";
-  }
-
-  return `${packageOption.size} ${packageOption.unit}`;
-}
-
-// Get the original price, discounted price,
-// discount percentage, and savings.
-export function getProductPricing(
-  product,
-  packageOptionId = null
-) {
-  if (!product) {
-    return {
-      originalPrice: 0,
-      discountedPrice: 0,
-      discountPercent: 0,
-      discountAmount: 0,
-      stock: 0,
-      packageOption: null,
-      packageLabel: "Standard",
-    };
-  }
-
-  const options = getPackageOptions(product);
-
-  const selectedPackage = getSelectedPackage(
-    product,
-    packageOptionId
-  );
-
-  // If the product has package options but the
-  // requested package does not exist, do not
-  // silently substitute the standard product.
-  if (
-    options.length > 0 &&
-    !selectedPackage
-  ) {
-    return null;
-  }
-
-  const originalPrice = roundPrice(
-    selectedPackage
-      ? selectedPackage.price
-      : product.price
-  );
-
-  const discountPercent =
-    getDiscountPercent(product.category);
-
-  // Use the backend's calculated discounted
-  // price when available.
-  const backendDiscountedPrice =
-    selectedPackage
-      ? selectedPackage.discountedPrice
-      : product.discountedPrice;
-
-  const discountedPrice =
-    backendDiscountedPrice !== undefined &&
-    backendDiscountedPrice !== null
-      ? roundPrice(backendDiscountedPrice)
-      : calculateDiscountedPrice(
-          originalPrice,
-          discountPercent
-        );
-
-  const discountAmount = roundPrice(
-    Math.max(
-      0,
-      originalPrice - discountedPrice
-    )
-  );
-
-  const stock = Number(
-    selectedPackage
-      ? selectedPackage.stock
-      : product.stock
-  ) || 0;
-
+// Price information for one product.
+export function getProductPricing(product) {
+  const originalPrice = roundPrice(product.price);
+  const discountPercent = Number(product.discountPercent ?? getDiscountPercent(product.category));
+  const discountedPrice = roundPrice(product.discountedPrice ?? calculateDiscountedPrice(originalPrice, discountPercent));
   return {
-    originalPrice,
-    discountedPrice,
-    discountPercent,
-    discountAmount,
-    stock,
-    packageOption: selectedPackage,
-    packageLabel:
-      getPackageLabel(selectedPackage),
+    originalPrice, discountPercent, discountedPrice,
+    discountAmount: roundPrice(Math.max(0, originalPrice - discountedPrice)),
+    stock: Number(product.stock) || 0
   };
 }
 

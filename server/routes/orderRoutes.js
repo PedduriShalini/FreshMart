@@ -157,41 +157,21 @@ router.post("/", verifyToken, async (req, res) => {
     });
   }
 
-  // Combine duplicate entries for the SAME product and package.
+  // Combine duplicate products.
   const quantities = new Map();
 
   for (const item of items) {
-    const productId = item.product || item.productId;
-    const packageOptionId =
-      item.packageOptionId || null;
+    const productId = item?.product || item?.productId;
+    const quantity = Number(item?.quantity);
 
-    const quantity = Number(item.quantity);
-
-    if (
-      !mongoose.isValidObjectId(productId) ||
-      (packageOptionId &&
-        !mongoose.isValidObjectId(packageOptionId)) ||
-      !Number.isInteger(quantity) ||
-      quantity < 1
-    ) {
-      return res.status(400).json({
-        message: "Invalid product, package, or quantity.",
-      });
+    if (!mongoose.isValidObjectId(productId) ||
+        !Number.isInteger(quantity) || quantity < 1 ||
+        item?.packageOptionId) {
+      return res.status(400).json({ message: "Invalid product or quantity. Refresh your cart." });
     }
 
-    const key = `${productId}:${packageOptionId || "standard"}`;
-
-    if (quantities.has(key)) {
-      quantities.get(key).quantity += quantity;
-    } else {
-      quantities.set(key, {
-        productId: String(productId),
-        packageOptionId: packageOptionId
-          ? String(packageOptionId)
-          : null,
-        quantity,
-      });
-    }
+    const id = String(productId);
+    quantities.set(id, (quantities.get(id) || 0) + quantity);
   }
 
   const session = await mongoose.startSession();
@@ -205,15 +185,8 @@ router.post("/", verifyToken, async (req, res) => {
       const orderItems = [];
       let subtotal = 0;
 
-      for (const cartItem of quantities.values()) {
-        const {
-          productId,
-          packageOptionId,
-          quantity,
-        } = cartItem;
-
-        const product = await Product.findById(productId)
-          .session(session);
+      for (const [productId, quantity] of quantities) {
+        const product = await Product.findById(productId).session(session);
 
         if (!product) {
           const error = new Error(
@@ -223,108 +196,17 @@ router.post("/", verifyToken, async (req, res) => {
           throw error;
         }
 
-        const hasPackages =
-          Array.isArray(product.packageOptions) &&
-          product.packageOptions.length > 0;
+        const originalPrice = Number(product.price);
+        const stockUpdate = await Product.updateOne(
+          { _id: productId, stock: { $gte: quantity } },
+          { $inc: { stock: -quantity } },
+          { session }
+        );
 
-        let originalPrice;
-        let size = null;
-        let unit = null;
-
-        if (hasPackages) {
-          if (!packageOptionId) {
-            const error = new Error(
-              `Please select a package size for ${product.name}.`
-            );
-            error.statusCode = 400;
-            throw error;
-          }
-
-          const selectedPackage =
-            product.packageOptions.id(packageOptionId);
-
-          if (!selectedPackage) {
-            const error = new Error(
-              `Selected package is unavailable for ${product.name}.`
-            );
-            error.statusCode = 400;
-            throw error;
-          }
-
-          originalPrice = Number(selectedPackage.price);
-          size = Number(selectedPackage.size);
-          unit = selectedPackage.unit;
-
-          if (selectedPackage.stock < quantity) {
-            const error = new Error(
-              `Insufficient stock for ${product.name} (${size} ${unit}).`
-            );
-            error.statusCode = 400;
-            throw error;
-          }
-
-          const stockUpdate = await Product.updateOne(
-            {
-              _id: productId,
-              packageOptions: {
-                $elemMatch: {
-                  _id: selectedPackage._id,
-                  stock: { $gte: quantity },
-                },
-              },
-            },
-            {
-              $inc: {
-                "packageOptions.$.stock": -quantity,
-              },
-            },
-            { session }
-          );
-
-          if (stockUpdate.modifiedCount !== 1) {
-            const error = new Error(
-              `Stock changed for ${product.name}. Please try again.`
-            );
-            error.statusCode = 409;
-            throw error;
-          }
-        } else {
-          if (packageOptionId) {
-            const error = new Error(
-              `Invalid package selection for ${product.name}.`
-            );
-            error.statusCode = 400;
-            throw error;
-          }
-
-          originalPrice = Number(product.price);
-
-          if (Number(product.stock) < quantity) {
-            const error = new Error(
-              `Insufficient stock for ${product.name}.`
-            );
-            error.statusCode = 400;
-            throw error;
-          }
-
-          const stockUpdate = await Product.updateOne(
-            {
-              _id: productId,
-              stock: { $gte: quantity },
-            },
-            {
-              $inc: { stock: -quantity },
-            },
-            { session }
-          );
-
-          if (stockUpdate.modifiedCount !== 1) {
-            const error = new Error(
-              `Stock changed for ${product.name}. Please try again.`
-            );
-            error.statusCode = 409;
-            throw error;
-          }
+        if (stockUpdate.modifiedCount !== 1) {
+          const error = new Error(`Insufficient stock for ${product.name}.`);
+          error.statusCode = 409;
+          throw error;
         }
 
         if (
@@ -348,9 +230,6 @@ router.post("/", verifyToken, async (req, res) => {
         orderItems.push({
           product: product._id,
           name: product.name,
-          packageOptionId,
-          size,
-          unit,
           originalPrice: pricing.originalPrice,
           discountPercent: pricing.discountPercent,
           discountAmount: pricing.discountAmount,

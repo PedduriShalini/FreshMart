@@ -170,7 +170,7 @@ function Checkout() {
     refreshProducts();
   }, []);
 
-  // Match each cart entry to its current product and package.
+  // Match each cart entry to its current product.
   const checkoutItems = useMemo(() => {
     const productMap = new Map(
       products.map((product) => [String(product._id), product]),
@@ -179,59 +179,17 @@ function Checkout() {
     return cartItems.map((item) => {
       const product = productMap.get(String(item._id));
 
-      const packageOptionId = item.packageOptionId || null;
-
       if (!product) {
         return {
           ...item,
-          packageOptionId,
           unavailable: true,
           issue: "Product is no longer available.",
         };
       }
 
-      const options = Array.isArray(product.packageOptions)
-        ? product.packageOptions
-        : [];
-
-      let selectedPackage = null;
-
-      if (options.length > 0) {
-        selectedPackage = options.find(
-          (option) => String(option._id) === String(packageOptionId),
-        );
-
-        if (!selectedPackage) {
-          return {
-            ...item,
-            packageOptionId,
-            unavailable: true,
-            issue:
-              "This package is no longer available. Please select a package again.",
-          };
-        }
-      } else if (packageOptionId) {
-        return {
-          ...item,
-          packageOptionId,
-          unavailable: true,
-          issue: "The selected package is no longer available.",
-        };
-      }
-
-      const originalPrice = Number(
-        selectedPackage ? selectedPackage.price : product.price,
-      );
-
-      const discountedPrice = Number(
-        selectedPackage
-          ? selectedPackage.discountedPrice
-          : product.discountedPrice,
-      );
-
-      const stock = Number(
-        selectedPackage ? selectedPackage.stock : product.stock,
-      );
+      const originalPrice = Number(product.price);
+      const discountedPrice = Number(product.discountedPrice ?? product.price);
+      const stock = Number(product.stock);
 
       const quantity = Number(item.quantity);
 
@@ -261,9 +219,6 @@ function Checkout() {
         ...item,
         name: product.name,
         category: product.category,
-        packageOptionId,
-        size: selectedPackage ? selectedPackage.size : null,
-        unit: selectedPackage ? selectedPackage.unit : null,
         originalPrice,
         discountPercent: Number(product.discountPercent) || 0,
         price: discountedPrice,
@@ -409,33 +364,7 @@ function Checkout() {
           );
         }
 
-        const options = Array.isArray(product.packageOptions)
-          ? product.packageOptions
-          : [];
-
-        let stock;
-
-        if (options.length > 0) {
-          const selectedPackage = options.find(
-            (option) => String(option._id) === String(item.packageOptionId),
-          );
-
-          if (!selectedPackage) {
-            throw new Error(
-              `The selected package for ${item.name} is unavailable. Please update your cart.`,
-            );
-          }
-
-          stock = Number(selectedPackage.stock);
-        } else {
-          if (item.packageOptionId) {
-            throw new Error(
-              `The selected package for ${item.name} is unavailable.`,
-            );
-          }
-
-          stock = Number(product.stock);
-        }
+        const stock = Number(product.stock);
 
         if (!Number.isInteger(stock) || stock < Number(item.quantity)) {
           throw new Error(
@@ -464,7 +393,7 @@ function Checkout() {
         );
       }
 
-      // Send only product identifiers, package IDs
+      // Send only product identifiers
       // and quantities. The backend calculates prices.
       const orderResponse = await fetch(`${API_URL}/api/orders`, {
         method: "POST",
@@ -475,7 +404,6 @@ function Checkout() {
         body: JSON.stringify({
           items: cartItems.map((item) => ({
             productId: item._id,
-            packageOptionId: item.packageOptionId || null,
             quantity: Number(item.quantity),
           })),
           deliveryAddress: address,
@@ -542,7 +470,7 @@ function Checkout() {
         <h2 className="fw-bold mt-3">Checkout</h2>
 
         <p className="text-muted mb-4">
-          Review your packages, prices and delivery details before placing your
+          Review your products, prices and delivery details before placing your
           order.
         </p>
 
@@ -750,30 +678,18 @@ function Checkout() {
 
                 {!pricesLoading &&
                   checkoutItems.map((item) => {
-                    const packageLabel =
-                      item.size !== null && item.size !== undefined && item.unit
-                        ? `${item.size} ${item.unit}`
-                        : "Standard";
-
                     const lineTotal = roundPrice(
                       Number(item.price) * Number(item.quantity),
                     );
 
                     return (
                       <div
-                        key={
-                          item.cartKey ||
-                          `${item._id}:${item.packageOptionId || "standard"}`
-                        }
+                        key={item.cartKey || item._id}
                         className="border-bottom pb-3 mb-3"
                       >
                         <div className="d-flex justify-content-between gap-3">
                           <div>
                             <div className="fw-semibold">{item.name}</div>
-
-                            <small className="text-muted d-block">
-                              {packageLabel}
-                            </small>
 
                             <small className="text-muted d-block">
                               Quantity: {item.quantity}

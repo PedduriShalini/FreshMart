@@ -12,7 +12,7 @@ import Footer from "./components/footer";
 import SupportChatbot from "./components/SupportChatbot";
 
 // Admin pages
-import Admin from "./pages/Admin";
+import Admin from "./pages/admin";
 import AdminProducts from "./pages/AdminProducts";
 import AdminLogin from "./pages/AdminLogin";
 import AdminRoute from "./pages/AdminRoute";

@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useCart } from "../context/CartContext";
-import {
-  getProductPricing,
-  getPackageOptions,
-  formatPrice,
-} from "../utils/pricing";
+import { getProductPricing, formatPrice } from "../utils/pricing";
 import "../styles/products.css";
 
 const API_URL = (
@@ -21,22 +17,14 @@ function ProductCard({
   increaseQuantity,
   decreaseQuantity,
 }) {
-  const packageOptions = getPackageOptions(product);
-
-  const [selectedPackageId, setSelectedPackageId] = useState(
-    packageOptions.length > 0 ? String(packageOptions[0]._id) : "",
-  );
-
-  const activePackageId = packageOptions.length > 0 ? selectedPackageId : null;
-
-  const pricing = getProductPricing(product, activePackageId);
+  const pricing = getProductPricing(product);
 
   const category =
     typeof product.category === "string"
       ? product.category
       : product.category?.name || "";
 
-  const cartKey = `${product._id}:${activePackageId || "standard"}`;
+  const cartKey = `${product._id}:standard`;
 
   const cartItem = cartItems.find((item) => item.cartKey === cartKey);
 
@@ -48,16 +36,12 @@ function ProductCard({
 
   const reachedStockLimit = stock > 0 && cartQuantity >= stock;
 
-  function handlePackageChange(event) {
-    setSelectedPackageId(event.target.value);
-  }
-
   function handleAddToCart() {
     if (!pricing || isOutOfStock) {
       return;
     }
 
-    addToCart(product, activePackageId);
+    addToCart(product);
   }
 
   function handleIncrease() {
@@ -100,33 +84,6 @@ function ProductCard({
           </h3>
         </div>
       </Link>
-
-      {packageOptions.length > 0 && (
-        <div className="px-3 mt-2">
-          <label
-            htmlFor={`package-${product._id}`}
-            className="small text-muted d-block mb-1"
-          >
-            Package Size
-          </label>
-
-          <select
-            id={`package-${product._id}`}
-            className="form-select form-select-sm"
-            value={selectedPackageId}
-            onChange={handlePackageChange}
-            aria-label={`Select package size for ${product.name}`}
-          >
-            {packageOptions.map((option) => (
-              <option key={option._id} value={String(option._id)}>
-                {option.size} {option.unit}
-                {" — "}₹{formatPrice(option.discountedPrice ?? option.price)}
-                {Number(option.stock) <= 0 ? " (Out of Stock)" : ""}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
 
       <div className="product-card-bottom">
         <div>

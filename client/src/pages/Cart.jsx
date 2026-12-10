@@ -90,14 +90,7 @@ function Cart() {
         <div className="row g-4">
           <div className="col-lg-8">
             {cartItems.map((item) => {
-              const cartKey =
-                item.cartKey ||
-                `${item._id}:${item.packageOptionId || "standard"}`;
-
-              const packageLabel =
-                item.size !== null && item.size !== undefined && item.unit
-                  ? `${item.size} ${item.unit}`
-                  : "Standard";
+              const cartKey = item.cartKey || item._id;
 
               const originalPrice = Number(item.originalPrice ?? item.price);
 
@@ -159,10 +152,6 @@ function Cart() {
                         {item.category}
                       </small>
 
-                      <span className="badge bg-light text-dark border mt-2">
-                        {packageLabel}
-                      </span>
-
                       <div className="mt-2">
                         <strong className="text-success">
                           ₹{formatPrice(discountedPrice)}
@@ -196,7 +185,7 @@ function Cart() {
                         <button
                           type="button"
                           className="btn btn-outline-success btn-sm"
-                          aria-label={`Decrease ${item.name} ${packageLabel} quantity`}
+                          aria-label={`Decrease ${item.name} quantity`}
                           disabled={item.quantity <= 1}
                           onClick={() => decreaseQuantity(cartKey)}
                         >
@@ -208,7 +197,7 @@ function Cart() {
                         <button
                           type="button"
                           className="btn btn-outline-success btn-sm"
-                          aria-label={`Increase ${item.name} ${packageLabel} quantity`}
+                          aria-label={`Increase ${item.name} quantity`}
                           disabled={atStockLimit}
                           onClick={() => increaseQuantity(cartKey)}
                         >

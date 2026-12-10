@@ -176,7 +176,9 @@ function Search() {
                     </Link>
 
                     <div className="mt-auto d-flex justify-content-between align-items-center gap-2">
-                      <strong>₹{product.price}</strong>
+                      <strong>
+                        ₹{product.discountedPrice ?? product.price}
+                      </strong>
 
                       {!cartItem ? (
                         <button

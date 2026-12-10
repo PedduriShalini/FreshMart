@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
@@ -7,86 +6,31 @@ const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
 ).replace(/\/+$/, "");
 
-const UNITS = ["g", "kg", "ml", "L", "piece", "pack"];
-
-const createEmptyForm = () => ({
-  name: "",
-  category: "",
-  price: "",
-  stock: "0",
-  image: "",
-  description: "",
-  featured: false,
-  packageOptions: [],
-});
-
-const createEmptyPackage = () => ({
-  size: "",
-  unit: "g",
-  price: "",
-  stock: "0",
-});
-
-function getDiscountPercent(category) {
-  const normalized = String(category || "")
-    .toLowerCase()
-    .replace(/&/g, "and")
-    .replace(/[^a-z0-9]/g, "");
-
-  if (
-    normalized.includes("fruitsandvegetables") ||
-    normalized.includes("fruitandvegetable")
-  ) {
-    return 30;
-  }
-
-  if (
-    normalized.includes("bakeryandbiscuits") ||
-    normalized.includes("bakeryandbiscuit") ||
-    normalized === "bakery"
-  ) {
-    return 25;
-  }
-
-  return 0;
-}
-
-function calculateDiscountedPrice(price, percent) {
-  const original = Number(price);
-
-  if (!Number.isFinite(original) || original < 0) {
-    return 0;
-  }
-
-  const discount = Math.round(
-    (original * percent / 100 + Number.EPSILON) * 100
-  ) / 100;
-
-  return Math.round(
-    (original - discount + Number.EPSILON) * 100
-  ) / 100;
-}
-
 function AdminProducts() {
   const navigate = useNavigate();
 
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
-
   const [loading, setLoading] = useState(true);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-
   const [searchText, setSearchText] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
 
-  const [formData, setFormData] = useState(createEmptyForm);
+  const emptyForm = {
+    name: "",
+    category: "",
+    price: "",
+    image: "",
+    description: "",
+    stock: "0",
+    featured: false,
+  };
 
-  const discountPercent = getDiscountPercent(formData.category);
+  const [formData, setFormData] = useState(emptyForm);
 
   function getToken() {
     return localStorage.getItem("freshmartToken");
@@ -112,7 +56,6 @@ function AdminProducts() {
     if (status === 401) {
       localStorage.removeItem("freshmartToken");
       localStorage.removeItem("freshmartUser");
-
       navigate("/admin/login", { replace: true });
       return true;
     }
@@ -131,7 +74,6 @@ function AdminProducts() {
       }
 
       const data = await response.json();
-
       setProducts(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err.message || "Unable to load products.");
@@ -151,10 +93,9 @@ function AdminProducts() {
       }
 
       const data = await response.json();
-
       setCategories(Array.isArray(data) ? data : []);
     } catch (err) {
-      setError(err.message || "Unable to load categories.");
+      setError(err.message || "Unable to load categories. Please try again.");
     } finally {
       setCategoriesLoading(false);
     }
@@ -188,41 +129,11 @@ function AdminProducts() {
     }));
   }
 
-  function handlePackageChange(index, field, value) {
-    setFormData((previous) => ({
-      ...previous,
-      packageOptions: previous.packageOptions.map((option, i) =>
-        i === index
-          ? { ...option, [field]: value }
-          : option
-      ),
-    }));
-  }
-
-  function addPackageOption() {
-    setFormData((previous) => ({
-      ...previous,
-      packageOptions: [
-        ...previous.packageOptions,
-        createEmptyPackage(),
-      ],
-    }));
-  }
-
-  function removePackageOption(index) {
-    setFormData((previous) => ({
-      ...previous,
-      packageOptions: previous.packageOptions.filter(
-        (_, i) => i !== index
-      ),
-    }));
-  }
-
   function startAddProduct() {
     setEditingId(null);
-    setFormData(createEmptyForm());
-    setError("");
+    setFormData(emptyForm);
     setMessage("");
+    setError("");
     setShowForm(true);
   }
 
@@ -238,84 +149,19 @@ function AdminProducts() {
       name: product.name || "",
       category: categoryName,
       price: String(product.price ?? ""),
-      stock: String(product.stock ?? 0),
       image: product.image || "",
       description: product.description || "",
+      stock: String(product.stock ?? 0),
       featured: Boolean(product.featured),
-
-      packageOptions: Array.isArray(product.packageOptions)
-        ? product.packageOptions.map((option) => ({
-            _id: option._id,
-            size: String(option.size ?? ""),
-            unit: option.unit || "g",
-            price: String(option.price ?? ""),
-            stock: String(option.stock ?? 0),
-          }))
-        : [],
     });
 
-    setError("");
     setMessage("");
+    setError("");
     setShowForm(true);
-  }
-
-  function validatePackages() {
-    const seen = new Set();
-
-    for (
-      let index = 0;
-      index < formData.packageOptions.length;
-      index += 1
-    ) {
-      const option = formData.packageOptions[index];
-
-      const size = Number(option.size);
-      const price = Number(option.price);
-      const stock = Number(option.stock);
-
-      if (
-        String(option.size).trim() === "" ||
-        !Number.isFinite(size) ||
-        size <= 0
-      ) {
-        return `Package ${index + 1}: Enter a valid size greater than zero.`;
-      }
-
-      if (!UNITS.includes(option.unit)) {
-        return `Package ${index + 1}: Select a valid unit.`;
-      }
-
-      if (
-        String(option.price).trim() === "" ||
-        !Number.isFinite(price) ||
-        price < 0
-      ) {
-        return `Package ${index + 1}: Enter a valid original price.`;
-      }
-
-      if (
-        String(option.stock).trim() === "" ||
-        !Number.isInteger(stock) ||
-        stock < 0
-      ) {
-        return `Package ${index + 1}: Enter a valid whole-number stock quantity.`;
-      }
-
-      const key = `${size}:${option.unit}`;
-
-      if (seen.has(key)) {
-        return `Package ${index + 1}: This package size already exists.`;
-      }
-
-      seen.add(key);
-    }
-
-    return null;
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
-
     setError("");
     setMessage("");
 
@@ -335,64 +181,35 @@ function AdminProducts() {
       return;
     }
 
+    const payload = {
+      ...formData,
+      name: formData.name.trim(),
+      category: formData.category.trim(),
+      image: formData.image.trim(),
+      price: Number(formData.price),
+      stock: Number(formData.stock),
+    };
+
     const selectedCategoryExists = categories.some(
-      (category) => category.name === formData.category.trim()
+      (category) => category.name === payload.category,
     );
 
-    const price = Number(formData.price);
-    const stock = Number(formData.stock);
-
     if (
-      !formData.name.trim() ||
+      !payload.name ||
       !selectedCategoryExists ||
-      !formData.image.trim() ||
+      !payload.image ||
       formData.price.trim() === "" ||
-      !Number.isFinite(price) ||
-      price < 0 ||
+      !Number.isFinite(payload.price) ||
+      payload.price < 0 ||
       formData.stock.trim() === "" ||
-      !Number.isInteger(stock) ||
-      stock < 0
+      !Number.isInteger(payload.stock) ||
+      payload.stock < 0
     ) {
       setError(
-        "Enter a valid product name, category, image, price, and whole-number stock quantity."
+        "Enter a valid product name, category, image, price, and whole-number stock quantity.",
       );
       return;
     }
-
-    const packageError = validatePackages();
-
-    if (packageError) {
-      setError(packageError);
-      return;
-    }
-
-    const packageOptions = formData.packageOptions.map(
-      (option) => {
-        const cleanOption = {
-          size: Number(option.size),
-          unit: option.unit,
-          price: Number(option.price),
-          stock: Number(option.stock),
-        };
-
-        if (option._id) {
-          cleanOption._id = option._id;
-        }
-
-        return cleanOption;
-      }
-    );
-
-    const payload = {
-      name: formData.name.trim(),
-      category: formData.category.trim(),
-      price,
-      stock,
-      image: formData.image.trim(),
-      description: formData.description.trim(),
-      featured: formData.featured,
-      packageOptions,
-    };
 
     setSaving(true);
 
@@ -414,9 +231,7 @@ function AdminProducts() {
       }
 
       if (response.status === 403) {
-        throw new Error(
-          "Your account does not have administrator permission."
-        );
+        throw new Error("Your account does not have administrator permission.");
       }
 
       if (!response.ok) {
@@ -426,12 +241,12 @@ function AdminProducts() {
       setMessage(
         editingId
           ? "Product updated successfully."
-          : "Product created successfully."
+          : "Product created successfully.",
       );
 
       setShowForm(false);
       setEditingId(null);
-      setFormData(createEmptyForm());
+      setFormData(emptyForm);
 
       await loadProducts();
     } catch (err) {
@@ -443,7 +258,7 @@ function AdminProducts() {
 
   async function handleDelete(product) {
     const confirmed = window.confirm(
-      `Are you sure you want to delete "${product.name}"?`
+      `Are you sure you want to delete "${product.name}"?`,
     );
 
     if (!confirmed) {
@@ -460,13 +275,10 @@ function AdminProducts() {
     }
 
     try {
-      const response = await fetch(
-        `${API_URL}/api/products/${product._id}`,
-        {
-          method: "DELETE",
-          headers: getAuthHeaders(),
-        }
-      );
+      const response = await fetch(`${API_URL}/api/products/${product._id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
 
       const data = await response.json();
 
@@ -475,9 +287,7 @@ function AdminProducts() {
       }
 
       if (response.status === 403) {
-        throw new Error(
-          "Your account does not have administrator permission."
-        );
+        throw new Error("Your account does not have administrator permission.");
       }
 
       if (!response.ok) {
@@ -489,41 +299,6 @@ function AdminProducts() {
     } catch (err) {
       setError(err.message || "Unable to delete product.");
     }
-  }
-
-  function getProductPackages(product) {
-    return Array.isArray(product.packageOptions)
-      ? product.packageOptions
-      : [];
-  }
-
-  function getProductStock(product) {
-    const options = getProductPackages(product);
-
-    if (options.length === 0) {
-      return Number(product.stock) || 0;
-    }
-
-    return options.reduce(
-      (total, option) => total + (Number(option.stock) || 0),
-      0
-    );
-  }
-
-  function getProductPrice(product) {
-    const options = getProductPackages(product);
-
-    if (options.length === 0) {
-      return Number(
-        product.discountedPrice ?? product.price
-      ).toFixed(2);
-    }
-
-    const prices = options.map((option) =>
-      Number(option.discountedPrice ?? option.price)
-    );
-
-    return Math.min(...prices).toFixed(2);
   }
 
   return (
@@ -543,7 +318,7 @@ function AdminProducts() {
           <div>
             <h2 className="fw-bold mb-1">Products</h2>
             <p className="text-muted mb-0">
-              Manage FreshMart products, packages, discounts and inventory.
+              Manage your FreshMart product inventory.
             </p>
           </div>
 
@@ -570,9 +345,7 @@ function AdminProducts() {
                     className="form-control"
                     placeholder="Search products or categories"
                     value={searchText}
-                    onChange={(event) =>
-                      setSearchText(event.target.value)
-                    }
+                    onChange={(event) => setSearchText(event.target.value)}
                   />
 
                   <button
@@ -611,10 +384,7 @@ function AdminProducts() {
               <form onSubmit={handleSubmit}>
                 <div className="row g-3">
                   <div className="col-md-6">
-                    <label className="form-label">
-                      Product Name *
-                    </label>
-
+                    <label className="form-label">Product Name *</label>
                     <input
                       className="form-control"
                       name="name"
@@ -625,9 +395,7 @@ function AdminProducts() {
                   </div>
 
                   <div className="col-md-6">
-                    <label className="form-label">
-                      Category *
-                    </label>
+                    <label className="form-label">Category *</label>
 
                     <select
                       className="form-select"
@@ -635,10 +403,7 @@ function AdminProducts() {
                       value={formData.category}
                       onChange={handleInputChange}
                       required
-                      disabled={
-                        categoriesLoading ||
-                        categories.length === 0
-                      }
+                      disabled={categoriesLoading || categories.length === 0}
                     >
                       <option value="">
                         {categoriesLoading
@@ -649,18 +414,14 @@ function AdminProducts() {
                       </option>
 
                       {categories.map((category) => (
-                        <option
-                          key={category._id}
-                          value={category.name}
-                        >
+                        <option key={category._id} value={category.name}>
                           {category.name}
                         </option>
                       ))}
 
                       {formData.category &&
                         !categories.some(
-                          (category) =>
-                            category.name === formData.category
+                          (category) => category.name === formData.category,
                         ) && (
                           <option value={formData.category}>
                             {formData.category} (existing product)
@@ -668,35 +429,16 @@ function AdminProducts() {
                         )}
                     </select>
 
-                    {categories.length === 0 &&
-                      !categoriesLoading && (
-                        <div className="form-text">
-                          Add a category first.{" "}
-                          <Link to="/admin/categories">
-                            Manage categories
-                          </Link>
-                        </div>
-                      )}
+                    {categories.length === 0 && !categoriesLoading && (
+                      <div className="form-text">
+                        Add a category from the Categories page first.{" "}
+                        <Link to="/admin/categories">Manage categories</Link>
+                      </div>
+                    )}
                   </div>
 
-                  {discountPercent > 0 && (
-                    <div className="col-12">
-                      <div className="alert alert-success mb-0">
-                        <strong>
-                          {discountPercent}% automatic discount
-                        </strong>{" "}
-                        will apply to all packages in this category.
-                        Save the original prices; FreshMart calculates
-                        discounted prices automatically.
-                      </div>
-                    </div>
-                  )}
-
                   <div className="col-md-4">
-                    <label className="form-label">
-                      Base Price (₹) *
-                    </label>
-
+                    <label className="form-label">Price (₹) *</label>
                     <input
                       className="form-control"
                       type="number"
@@ -707,17 +449,10 @@ function AdminProducts() {
                       step="0.01"
                       required
                     />
-
-                    <div className="form-text">
-                      Used for products without package options.
-                    </div>
                   </div>
 
                   <div className="col-md-4">
-                    <label className="form-label">
-                      Base Stock *
-                    </label>
-
+                    <label className="form-label">Stock Quantity *</label>
                     <input
                       className="form-control"
                       type="number"
@@ -728,17 +463,10 @@ function AdminProducts() {
                       step="1"
                       required
                     />
-
-                    <div className="form-text">
-                      Package-specific stock is managed below.
-                    </div>
                   </div>
 
                   <div className="col-md-4">
-                    <label className="form-label">
-                      Image Path or URL *
-                    </label>
-
+                    <label className="form-label">Image Path or URL *</label>
                     <input
                       className="form-control"
                       name="image"
@@ -750,10 +478,7 @@ function AdminProducts() {
                   </div>
 
                   <div className="col-12">
-                    <label className="form-label">
-                      Description
-                    </label>
-
+                    <label className="form-label">Description</label>
                     <textarea
                       className="form-control"
                       name="description"
@@ -783,218 +508,12 @@ function AdminProducts() {
                     </div>
                   </div>
 
-                  <div className="col-12">
-                    <div className="border rounded-4 p-3 mt-2">
-                      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-                        <div>
-                          <h5 className="fw-bold mb-1">
-                            Package Sizes & Pricing
-                          </h5>
-
-                          <p className="text-muted small mb-0">
-                            Add multiple sizes with separate prices
-                            and stock quantities.
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          className="btn btn-outline-success"
-                          onClick={addPackageOption}
-                        >
-                          <i className="bi bi-plus-lg me-1"></i>
-                          Add Package
-                        </button>
-                      </div>
-
-                      {formData.packageOptions.length === 0 ? (
-                        <div className="alert alert-light border mb-0">
-                          No package sizes added. This product will
-                          use its base price and base stock.
-                        </div>
-                      ) : (
-                        <div className="d-flex flex-column gap-3">
-                          {formData.packageOptions.map(
-                            (option, index) => {
-                              const discounted =
-                                calculateDiscountedPrice(
-                                  option.price,
-                                  discountPercent
-                                );
-
-                              return (
-                                <div
-                                  key={option._id || index}
-                                  className="border rounded-3 p-3"
-                                >
-                                  <div className="d-flex justify-content-between align-items-center mb-3">
-                                    <h6 className="fw-semibold mb-0">
-                                      Package {index + 1}
-                                    </h6>
-
-                                    <button
-                                      type="button"
-                                      className="btn btn-sm btn-outline-danger"
-                                      onClick={() =>
-                                        removePackageOption(index)
-                                      }
-                                    >
-                                      <i className="bi bi-trash me-1"></i>
-                                      Remove
-                                    </button>
-                                  </div>
-
-                                  <div className="row g-3">
-                                    <div className="col-md-3">
-                                      <label className="form-label">
-                                        Size *
-                                      </label>
-
-                                      <input
-                                        type="number"
-                                        className="form-control"
-                                        min="0.001"
-                                        step="any"
-                                        placeholder="250"
-                                        value={option.size}
-                                        onChange={(event) =>
-                                          handlePackageChange(
-                                            index,
-                                            "size",
-                                            event.target.value
-                                          )
-                                        }
-                                        required
-                                      />
-                                    </div>
-
-                                    <div className="col-md-3">
-                                      <label className="form-label">
-                                        Unit *
-                                      </label>
-
-                                      <select
-                                        className="form-select"
-                                        value={option.unit}
-                                        onChange={(event) =>
-                                          handlePackageChange(
-                                            index,
-                                            "unit",
-                                            event.target.value
-                                          )
-                                        }
-                                      >
-                                        {UNITS.map((unit) => (
-                                          <option
-                                            key={unit}
-                                            value={unit}
-                                          >
-                                            {unit}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-
-                                    <div className="col-md-3">
-                                      <label className="form-label">
-                                        Original Price (₹) *
-                                      </label>
-
-                                      <input
-                                        type="number"
-                                        className="form-control"
-                                        min="0"
-                                        step="0.01"
-                                        placeholder="40"
-                                        value={option.price}
-                                        onChange={(event) =>
-                                          handlePackageChange(
-                                            index,
-                                            "price",
-                                            event.target.value
-                                          )
-                                        }
-                                        required
-                                      />
-                                    </div>
-
-                                    <div className="col-md-3">
-                                      <label className="form-label">
-                                        Stock *
-                                      </label>
-
-                                      <input
-                                        type="number"
-                                        className="form-control"
-                                        min="0"
-                                        step="1"
-                                        value={option.stock}
-                                        onChange={(event) =>
-                                          handlePackageChange(
-                                            index,
-                                            "stock",
-                                            event.target.value
-                                          )
-                                        }
-                                        required
-                                      />
-                                    </div>
-
-                                    {String(option.price).trim() !== "" &&
-                                      Number(option.price) >= 0 && (
-                                        <div className="col-12">
-                                          <div className="bg-light rounded-3 p-3">
-                                            <div className="d-flex justify-content-between flex-wrap gap-2">
-                                              <span>
-                                                Customer price for{" "}
-                                                <strong>
-                                                  {option.size || "—"}{" "}
-                                                  {option.unit}
-                                                </strong>
-                                              </span>
-
-                                              <div>
-                                                {discountPercent > 0 && (
-                                                  <>
-                                                    <span className="text-decoration-line-through text-muted me-2">
-                                                      ₹
-                                                      {Number(
-                                                        option.price
-                                                      ).toFixed(2)}
-                                                    </span>
-
-                                                    <span className="badge bg-success me-2">
-                                                      {discountPercent}% OFF
-                                                    </span>
-                                                  </>
-                                                )}
-
-                                                <strong className="text-success">
-                                                  ₹{discounted.toFixed(2)}
-                                                </strong>
-                                              </div>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      )}
-                                  </div>
-                                </div>
-                              );
-                            }
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
                   <div className="col-12 d-flex gap-2">
                     <button
                       type="submit"
                       className="btn btn-success"
                       disabled={
-                        saving ||
-                        categoriesLoading ||
-                        categories.length === 0
+                        saving || categoriesLoading || categories.length === 0
                       }
                     >
                       {saving
@@ -1011,7 +530,7 @@ function AdminProducts() {
                       onClick={() => {
                         setShowForm(false);
                         setEditingId(null);
-                        setFormData(createEmptyForm());
+                        setFormData(emptyForm);
                       }}
                     >
                       Cancel
@@ -1028,9 +547,7 @@ function AdminProducts() {
             {loading ? (
               <p className="p-4 mb-0">Loading products...</p>
             ) : filteredProducts.length === 0 ? (
-              <p className="p-4 mb-0">
-                No matching products found.
-              </p>
+              <p className="p-4 mb-0">No matching products found.</p>
             ) : (
               <div className="table-responsive">
                 <table className="table align-middle mb-0">
@@ -1038,138 +555,72 @@ function AdminProducts() {
                     <tr>
                       <th className="ps-4">Product</th>
                       <th>Category</th>
-                      <th>Customer Price</th>
-                      <th>Packages</th>
-                      <th>Total Stock</th>
+                      <th>Price</th>
+                      <th>Stock</th>
                       <th>Featured</th>
-                      <th className="text-end pe-4">
-                        Actions
-                      </th>
+                      <th className="text-end pe-4">Actions</th>
                     </tr>
                   </thead>
 
                   <tbody>
-                    {filteredProducts.map((product) => {
-                      const options =
-                        getProductPackages(product);
+                    {filteredProducts.map((product) => (
+                      <tr key={product._id}>
+                        <td className="ps-4">
+                          <div className="d-flex align-items-center gap-3">
+                            <img
+                              src={product.image}
+                              alt={product.name}
+                              style={{
+                                width: "55px",
+                                height: "55px",
+                                objectFit: "contain",
+                              }}
+                            />
 
-                      const discount =
-                        Number(product.discountPercent) ||
-                        getDiscountPercent(product.category);
+                            <span className="fw-semibold">{product.name}</span>
+                          </div>
+                        </td>
 
-                      return (
-                        <tr key={product._id}>
-                          <td className="ps-4">
-                            <div className="d-flex align-items-center gap-3">
-                              <img
-                                src={product.image}
-                                alt={product.name}
-                                style={{
-                                  width: "55px",
-                                  height: "55px",
-                                  objectFit: "contain",
-                                }}
-                              />
+                        <td>
+                          {typeof product.category === "string"
+                            ? product.category
+                            : product.category?.name || "—"}
+                        </td>
 
-                              <span className="fw-semibold">
-                                {product.name}
-                              </span>
-                            </div>
-                          </td>
+                        <td>₹{product.price}</td>
+                        <td>{product.stock ?? 0}</td>
 
-                          <td>
-                            {typeof product.category === "string"
-                              ? product.category
-                              : product.category?.name || "—"}
-                          </td>
+                        <td>
+                          {product.featured ? (
+                            <span className="badge bg-success">Yes</span>
+                          ) : (
+                            <span className="badge bg-secondary">No</span>
+                          )}
+                        </td>
 
-                          <td>
-                            <div className="fw-semibold">
-                              {options.length > 0
-                                ? "From "
-                                : ""}
-                              ₹{getProductPrice(product)}
-                            </div>
+                        <td className="text-end pe-4">
+                          <div className="d-flex justify-content-end gap-2">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-success"
+                              onClick={() => startEditProduct(product)}
+                            >
+                              <i className="bi bi-pencil"></i>
+                              <span className="ms-1">Edit</span>
+                            </button>
 
-                            {discount > 0 && (
-                              <span className="badge bg-success">
-                                {discount}% OFF
-                              </span>
-                            )}
-                          </td>
-
-                          <td>
-                            {options.length === 0 ? (
-                              <span className="text-muted">
-                                Standard
-                              </span>
-                            ) : (
-                              <div className="d-flex flex-column gap-1">
-                                {options.map((option) => (
-                                  <span
-                                    key={option._id}
-                                    className="small"
-                                  >
-                                    {option.size} {option.unit}
-                                    {" — "}₹
-                                    {Number(
-                                      option.discountedPrice ??
-                                        option.price
-                                    ).toFixed(2)}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </td>
-
-                          <td>
-                            {getProductStock(product)}
-                          </td>
-
-                          <td>
-                            {product.featured ? (
-                              <span className="badge bg-success">
-                                Yes
-                              </span>
-                            ) : (
-                              <span className="badge bg-secondary">
-                                No
-                              </span>
-                            )}
-                          </td>
-
-                          <td className="text-end pe-4">
-                            <div className="d-flex justify-content-end gap-2">
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-outline-success"
-                                onClick={() =>
-                                  startEditProduct(product)
-                                }
-                              >
-                                <i className="bi bi-pencil"></i>
-                                <span className="ms-1">
-                                  Edit
-                                </span>
-                              </button>
-
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-outline-danger"
-                                onClick={() =>
-                                  handleDelete(product)
-                                }
-                              >
-                                <i className="bi bi-trash"></i>
-                                <span className="ms-1">
-                                  Delete
-                                </span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger"
+                              onClick={() => handleDelete(product)}
+                            >
+                              <i className="bi bi-trash"></i>
+                              <span className="ms-1">Delete</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

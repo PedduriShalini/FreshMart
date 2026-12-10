@@ -82,7 +82,9 @@ function BestSale() {
                 <h6 className="fw-semibold">{product.name}</h6>
 
                 <p className="mb-3">
-                  <span className="fw-bold">₹{product.price}</span>{" "}
+                  <span className="fw-bold">
+                    ₹{product.discountedPrice ?? product.price}
+                  </span>{" "}
                   <del className="text-muted">₹{product.oldPrice}</del>
                 </p>
 

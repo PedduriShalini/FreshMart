@@ -36,7 +36,6 @@ export default function SimpleSlider() {
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("details");
 
-  const [selectedPackageId, setSelectedPackageId] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [cartMessage, setCartMessage] = useState("");
   const [cartError, setCartError] = useState("");
@@ -70,7 +69,6 @@ export default function SimpleSlider() {
       setError("");
       setProduct(null);
       setQuantity(1);
-      setSelectedPackageId("");
       setCartMessage("");
       setCartError("");
 
@@ -85,13 +83,6 @@ export default function SimpleSlider() {
 
         if (!cancelled) {
           setProduct(data);
-
-          const firstPackage =
-            Array.isArray(data.packageOptions) && data.packageOptions.length > 0
-              ? data.packageOptions[0]
-              : null;
-
-          setSelectedPackageId(firstPackage ? String(firstPackage._id) : "");
         }
       } catch (err) {
         if (!cancelled) {
@@ -211,59 +202,17 @@ export default function SimpleSlider() {
     }
   }
 
-  // Get package options from the backend response.
-  const packageOptions =
-    product && Array.isArray(product.packageOptions)
-      ? product.packageOptions
-      : [];
-
-  const selectedPackage =
-    packageOptions.length > 0
-      ? packageOptions.find(
-          (option) => String(option._id) === selectedPackageId,
-        ) || packageOptions[0]
-      : null;
-
-  const activePackageId = selectedPackage ? String(selectedPackage._id) : null;
-
-  const stock = product
-    ? Number(selectedPackage ? selectedPackage.stock : product.stock) || 0
-    : 0;
-
-  const originalPrice = product
-    ? Number(selectedPackage ? selectedPackage.price : product.price) || 0
-    : 0;
-
-  const discountedPrice = product
-    ? Number(
-        selectedPackage
-          ? (selectedPackage.discountedPrice ?? selectedPackage.price)
-          : (product.discountedPrice ?? product.price),
-      ) || 0
-    : 0;
-
-  const discountPercent = product ? Number(product.discountPercent) || 0 : 0;
-
-  const packageLabel = selectedPackage
-    ? `${selectedPackage.size} ${selectedPackage.unit}`
-    : "";
-
-  const cartKey = product
-    ? `${product._id}:${activePackageId || "standard"}`
-    : "";
+  const stock = Number(product?.stock || 0);
+  const originalPrice = Number(product?.price || 0);
+  const discountedPrice = Number(product?.discountedPrice ?? originalPrice);
+  const discountPercent = Number(product?.discountPercent || 0);
+  const cartKey = product ? product._id + ":standard" : "";
 
   const existingCartItem = cartItems.find((item) => item.cartKey === cartKey);
 
   const quantityAlreadyInCart = existingCartItem?.quantity || 0;
 
   const remainingStock = Math.max(0, stock - quantityAlreadyInCart);
-
-  function handlePackageChange(event) {
-    setSelectedPackageId(event.target.value);
-    setQuantity(1);
-    setCartMessage("");
-    setCartError("");
-  }
 
   function handleAddToCart() {
     setCartMessage("");
@@ -282,19 +231,15 @@ export default function SimpleSlider() {
     }
 
     if (quantity > remainingStock) {
-      setCartError(`Only ${remainingStock} more package(s) can be added.`);
+      setCartError(`Only ${remainingStock} more item(s) can be added.`);
       return;
     }
 
     for (let index = 0; index < quantity; index += 1) {
-      addToCart(product, activePackageId);
+      addToCart(product);
     }
 
-    setCartMessage(
-      `${quantity} × ${product.name}${
-        packageLabel ? ` (${packageLabel})` : ""
-      } added to your cart.`,
-    );
+    setCartMessage(`${quantity} × ${product.name} added to your cart.`);
   }
 
   if (loading) {
@@ -377,38 +322,6 @@ export default function SimpleSlider() {
                 </>
               )}
             </div>
-
-            {packageOptions.length > 0 && (
-              <div className="mt-4">
-                <label
-                  htmlFor="productPackage"
-                  className="form-label fw-semibold"
-                >
-                  Select Package Size
-                </label>
-
-                <select
-                  id="productPackage"
-                  className="form-select"
-                  style={{ maxWidth: "300px" }}
-                  value={activePackageId || ""}
-                  onChange={handlePackageChange}
-                >
-                  {packageOptions.map((option) => (
-                    <option key={option._id} value={String(option._id)}>
-                      {option.size} {option.unit}
-                      {" — "}₹
-                      {formatPrice(option.discountedPrice ?? option.price)}
-                      {Number(option.stock) <= 0 ? " (Out of Stock)" : ""}
-                    </option>
-                  ))}
-                </select>
-
-                <p className="small text-muted mt-2 mb-0">
-                  Price shown is for the selected package.
-                </p>
-              </div>
-            )}
 
             {totalReviews > 0 && (
               <div className="mt-3">
@@ -505,8 +418,6 @@ export default function SimpleSlider() {
                 Availability: {stock > 0 ? "In Stock" : "Currently unavailable"}
               </p>
 
-              {packageLabel && <p>Selected Package: {packageLabel}</p>}
-
               <p>Category: {product.category}</p>
 
               <p>Shipping: Delivery details will be confirmed at checkout.</p>
@@ -552,9 +463,6 @@ export default function SimpleSlider() {
               <h6>Category</h6>
               <p>{product.category}</p>
 
-              <h6>Selected Package</h6>
-              <p>{packageLabel || "Standard"}</p>
-
               <h6>Price</h6>
 
               <p>
@@ -584,27 +492,7 @@ export default function SimpleSlider() {
                   "No additional information is available for this product yet."}
               </p>
 
-              <p>Selected package: {packageLabel || "Standard"}</p>
-
               <p>Available stock: {stock}</p>
-
-              {packageOptions.length > 0 && (
-                <>
-                  <h6>Available Package Options</h6>
-
-                  <ul>
-                    {packageOptions.map((option) => (
-                      <li key={option._id}>
-                        {option.size} {option.unit}
-                        {" — "}₹
-                        {formatPrice(option.discountedPrice ?? option.price)}
-                        {" — "}
-                        {option.stock} in stock
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
             </div>
           )}
 

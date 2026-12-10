@@ -50,23 +50,6 @@ const formatProduct = (product) => {
 
   const discountPercent = getDiscountPercent(productData.category);
 
-  const packageOptions = Array.isArray(productData.packageOptions)
-    ? productData.packageOptions.map((option) => {
-        const originalPrice = Number(option.price) || 0;
-        const discountAmount = roundPrice(
-          originalPrice * (discountPercent / 100)
-        );
-
-        return {
-          ...option,
-          price: originalPrice,
-          discountPercent,
-          discountAmount,
-          discountedPrice: roundPrice(originalPrice - discountAmount),
-        };
-      })
-    : [];
-
   const originalPrice = Number(productData.price) || 0;
   const discountAmount = roundPrice(
     originalPrice * (discountPercent / 100)
@@ -77,69 +60,8 @@ const formatProduct = (product) => {
     discountPercent,
     discountAmount,
     discountedPrice: roundPrice(originalPrice - discountAmount),
-    packageOptions,
+    packageOptions: [],
   };
-};
-
-// Validate package options received from the admin panel.
-const validatePackageOptions = (packageOptions) => {
-  if (!Array.isArray(packageOptions)) {
-    return "Package options must be an array.";
-  }
-
-  const allowedUnits = ["g", "kg", "ml", "L", "piece", "pack"];
-
-  for (let index = 0; index < packageOptions.length; index += 1) {
-    const option = packageOptions[index];
-
-    if (!option || typeof option !== "object") {
-      return `Package option ${index + 1} is invalid.`;
-    }
-
-    const size = Number(option.size);
-    const price = Number(option.price);
-    const stock = Number(option.stock);
-
-    if (!Number.isFinite(size) || size <= 0) {
-      return `Package option ${index + 1} must have a valid size greater than zero.`;
-    }
-
-    if (!allowedUnits.includes(option.unit)) {
-      return `Package option ${index + 1} has an invalid unit.`;
-    }
-
-    if (!Number.isFinite(price) || price < 0) {
-      return `Package option ${index + 1} must have a valid non-negative price.`;
-    }
-
-    if (!Number.isInteger(stock) || stock < 0) {
-      return `Package option ${index + 1} must have non-negative whole-number stock.`;
-    }
-  }
-
-  return null;
-};
-
-// Keep only the package fields accepted by the database.
-const cleanPackageOptions = (packageOptions) => {
-  return packageOptions.map((option) => {
-    const cleanOption = {
-      size: Number(option.size),
-      unit: option.unit,
-      price: Number(option.price),
-      stock: Number(option.stock),
-    };
-
-    // Preserve an existing package option ID when updating.
-    if (
-      option._id &&
-      mongoose.isValidObjectId(option._id)
-    ) {
-      cleanOption._id = option._id;
-    }
-
-    return cleanOption;
-  });
 };
 
 // GET: Fetch all products (public)
@@ -193,7 +115,6 @@ router.post("/", verifyToken, verifyAdmin, async (req, res) => {
       description,
       stock,
       featured,
-      packageOptions,
     } = req.body;
 
     if (
@@ -224,16 +145,6 @@ router.post("/", verifyToken, verifyAdmin, async (req, res) => {
       });
     }
 
-    if (packageOptions !== undefined) {
-      const packageError = validatePackageOptions(packageOptions);
-
-      if (packageError) {
-        return res.status(400).json({
-          message: packageError,
-        });
-      }
-    }
-
     const product = await Product.create({
       name: name.trim(),
       category: category.trim(),
@@ -243,10 +154,6 @@ router.post("/", verifyToken, verifyAdmin, async (req, res) => {
         typeof description === "string" ? description.trim() : "",
       stock: stock === undefined ? 0 : Number(stock),
       featured: featured === true || featured === "true",
-      packageOptions:
-        packageOptions === undefined
-          ? []
-          : cleanPackageOptions(packageOptions),
     });
 
     res.status(201).json({
@@ -278,7 +185,6 @@ router.put("/:id", verifyToken, verifyAdmin, async (req, res) => {
       "description",
       "stock",
       "featured",
-      "packageOptions",
     ];
 
     const updates = {};
@@ -379,22 +285,6 @@ router.put("/:id", verifyToken, verifyAdmin, async (req, res) => {
 
       updates.featured =
         updates.featured === true || updates.featured === "true";
-    }
-
-    if ("packageOptions" in updates) {
-      const packageError = validatePackageOptions(
-        updates.packageOptions
-      );
-
-      if (packageError) {
-        return res.status(400).json({
-          message: packageError,
-        });
-      }
-
-      updates.packageOptions = cleanPackageOptions(
-        updates.packageOptions
-      );
     }
 
     const product = await Product.findByIdAndUpdate(
