@@ -6,7 +6,11 @@ const API_URL = (
 ).replace(/\/+$/, "");
 
 const DELIVERY_STEPS = [
-  { status: "Placed", label: "Order confirmed", icon: "bi-receipt" },
+  {
+    status: "Placed",
+    label: "Order confirmed",
+    icon: "bi-receipt",
+  },
   {
     status: "Processing",
     label: "Preparing your groceries",
@@ -23,6 +27,17 @@ const DELIVERY_STEPS = [
     icon: "bi-check-circle",
   },
 ];
+
+function roundPrice(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+function formatPrice(value) {
+  return Number(value || 0).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
 
 function OrderConfirmation() {
   const { orderId } = useParams();
@@ -83,7 +98,9 @@ function OrderConfirmation() {
             ? data.orders
             : [];
 
-        const foundOrder = orders.find((item) => item._id === orderId);
+        const foundOrder = orders.find(
+          (item) => String(item._id) === String(orderId),
+        );
 
         if (!foundOrder) {
           throw new Error("Order not found in your account.");
@@ -125,12 +142,13 @@ function OrderConfirmation() {
         <div className="spinner-border text-success" role="status">
           <span className="visually-hidden">Loading order...</span>
         </div>
+
         <p className="mt-3">Loading your order details...</p>
       </div>
     );
   }
 
-  if (error || !order) {
+  if (error && !order) {
     const needsLogin =
       error.toLowerCase().includes("log in") ||
       error.toLowerCase().includes("login session");
@@ -138,10 +156,10 @@ function OrderConfirmation() {
     return (
       <div className="container py-5 text-center">
         <i className="bi bi-exclamation-circle display-3 text-warning"></i>
+
         <h3 className="mt-3">Unable to display order</h3>
-        <p className="text-muted">
-          {error || "Order details are unavailable."}
-        </p>
+
+        <p className="text-muted">{error}</p>
 
         {needsLogin ? (
           <Link to="/login" className="btn btn-success">
@@ -165,6 +183,18 @@ function OrderConfirmation() {
     );
   }
 
+  if (!order) {
+    return (
+      <div className="container py-5 text-center">
+        <h3>Order unavailable</h3>
+
+        <Link to="/my-orders" className="btn btn-success mt-3">
+          My Orders
+        </Link>
+      </div>
+    );
+  }
+
   const address = order.deliveryAddress || {};
   const rider = order.rider || {};
 
@@ -181,10 +211,26 @@ function OrderConfirmation() {
 
   const cancelled = order.status === "Cancelled";
   const delivered = order.status === "Delivered";
+
   const riderAssigned = Boolean(rider.name && rider.phone);
 
   const currentStep = DELIVERY_STEPS.findIndex(
     (step) => step.status === order.status,
+  );
+
+  const orderItems = Array.isArray(order.items) ? order.items : [];
+
+  // Calculate savings using the values saved
+  // when the order was originally placed.
+  const totalSavings = roundPrice(
+    orderItems.reduce((total, item) => {
+      const originalPrice = Number(item.originalPrice ?? item.price ?? 0);
+
+      const paidPrice = Number(item.price || 0);
+      const quantity = Number(item.quantity || 0);
+
+      return total + Math.max(0, originalPrice - paidPrice) * quantity;
+    }, 0),
   );
 
   return (
@@ -216,11 +262,7 @@ function OrderConfirmation() {
 
             <div
               className={`alert ${
-                cancelled
-                  ? "alert-danger"
-                  : delivered
-                    ? "alert-success"
-                    : "alert-success"
+                cancelled ? "alert-danger" : "alert-success"
               }`}
             >
               <div className="text-break">
@@ -234,7 +276,31 @@ function OrderConfirmation() {
               <div className="mt-1">
                 <strong>Payment:</strong> Cash on Delivery
               </div>
+
+              {order.createdAt && (
+                <div className="mt-1">
+                  <strong>Ordered on:</strong>{" "}
+                  {new Date(order.createdAt).toLocaleString("en-IN", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}
+                </div>
+              )}
             </div>
+
+            {error && (
+              <div className="alert alert-warning" role="alert">
+                Could not refresh the latest order status: {error}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-warning ms-2"
+                  onClick={() => fetchOrder(true)}
+                  disabled={refreshing}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
             {!cancelled && (
               <section className="border rounded-4 p-3 p-md-4 mb-4">
@@ -251,6 +317,7 @@ function OrderConfirmation() {
                     disabled={refreshing}
                   >
                     <i className="bi bi-arrow-clockwise me-1"></i>
+
                     {refreshing ? "Refreshing..." : "Refresh"}
                   </button>
                 </div>
@@ -402,56 +469,127 @@ function OrderConfirmation() {
               </section>
             )}
 
-            <h5 className="fw-bold mt-3 mb-3">Items ordered</h5>
+            <h5 className="fw-bold mt-3 mb-3">Items Ordered</h5>
 
-            {(order.items || []).map((item, index) => (
-              <div
-                className="d-flex justify-content-between gap-3 mb-3"
-                key={`${item.product || item.name}-${index}`}
-              >
-                <div>
-                  <div>{item.name}</div>
-                  <small className="text-muted">
-                    Quantity: {item.quantity}
-                  </small>
+            {orderItems.map((item, index) => {
+              const originalPrice = Number(
+                item.originalPrice ?? item.price ?? 0,
+              );
+
+              const paidPrice = Number(item.price || 0);
+
+              const quantity = Number(item.quantity || 0);
+
+              const discountPercent = Number(item.discountPercent || 0);
+
+              const lineTotal = roundPrice(paidPrice * quantity);
+
+              const packageLabel =
+                item.size !== null && item.size !== undefined && item.unit
+                  ? `${item.size} ${item.unit}`
+                  : null;
+
+              return (
+                <div
+                  className="border-bottom pb-3 mb-3"
+                  key={item._id || `${item.product || item.name}-${index}`}
+                >
+                  <div className="d-flex justify-content-between align-items-start gap-3">
+                    <div>
+                      <div className="fw-semibold">{item.name}</div>
+
+                      {packageLabel && (
+                        <div className="mt-1">
+                          <span className="badge bg-light text-dark border">
+                            {packageLabel}
+                          </span>
+                        </div>
+                      )}
+
+                      <small className="text-muted d-block mt-1">
+                        Quantity: {quantity}
+                      </small>
+
+                      <div className="small mt-1">
+                        Unit price: ₹{formatPrice(paidPrice)}
+                      </div>
+
+                      {discountPercent > 0 && (
+                        <div className="d-flex align-items-center gap-2 flex-wrap mt-2">
+                          <small className="text-muted text-decoration-line-through">
+                            ₹{formatPrice(originalPrice)}
+                          </small>
+
+                          <span className="badge bg-success">
+                            {discountPercent}% OFF
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <strong className="text-nowrap">
+                      ₹{formatPrice(lineTotal)}
+                    </strong>
+                  </div>
                 </div>
+              );
+            })}
 
-                <strong className="text-nowrap">
-                  ₹
-                  {(
-                    Number(item.price || 0) * Number(item.quantity || 0)
-                  ).toFixed(2)}
-                </strong>
+            {totalSavings > 0 && (
+              <div className="d-flex justify-content-between mb-2 text-success">
+                <span>Total category discount savings</span>
+
+                <strong>−₹{formatPrice(totalSavings)}</strong>
               </div>
-            ))}
-
-            <hr />
+            )}
 
             <div className="d-flex justify-content-between mb-2">
-              <span>Subtotal</span>
-              <span>₹{Number(order.subtotal || 0).toFixed(2)}</span>
+              <span>Subtotal (after discounts)</span>
+
+              <span>₹{formatPrice(order.subtotal)}</span>
             </div>
 
             <div className="d-flex justify-content-between mb-2">
               <span>Delivery</span>
-              <span>₹{Number(order.deliveryCharge || 0).toFixed(2)}</span>
+
+              <span>
+                {Number(order.deliveryCharge || 0) === 0
+                  ? "Free"
+                  : `₹${formatPrice(order.deliveryCharge)}`}
+              </span>
             </div>
 
             <div className="d-flex justify-content-between mb-3">
-              <span>Tax</span>
-              <span>₹{Number(order.tax || 0).toFixed(2)}</span>
+              <span>GST (5%)</span>
+
+              <span>₹{formatPrice(order.tax)}</span>
             </div>
 
+            <hr />
+
             <div className="d-flex justify-content-between fs-5">
-              <strong>Total to pay</strong>
-              <strong>₹{Number(order.totalAmount || 0).toFixed(2)}</strong>
+              <strong>
+                {cancelled ? "Original order total" : "Total to pay"}
+              </strong>
+
+              <strong className="text-success">
+                ₹{formatPrice(order.totalAmount)}
+              </strong>
             </div>
+
+            {cancelled && (
+              <p className="text-muted small mt-2">
+                This order was cancelled. The amount shown is the original order
+                total, not an amount currently due.
+              </p>
+            )}
 
             <hr className="my-4" />
 
-            <h5 className="fw-bold mb-3">Delivery address</h5>
+            <h5 className="fw-bold mb-3">Delivery Address</h5>
 
             <p className="mb-1">{address.name}</p>
+
             <p className="mb-1">{address.phone}</p>
 
             <p className="text-muted">

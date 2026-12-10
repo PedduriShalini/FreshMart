@@ -9,6 +9,13 @@ const API_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
 ).replace(/\/+$/, "");
 
+function formatPrice(value) {
+  return Number(value || 0).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 function StarRating({ rating }) {
   const safeRating = Math.max(0, Math.min(5, Math.round(rating || 0)));
 
@@ -28,8 +35,11 @@ export default function SimpleSlider() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("details");
+
+  const [selectedPackageId, setSelectedPackageId] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [cartMessage, setCartMessage] = useState("");
+  const [cartError, setCartError] = useState("");
 
   const [reviews, setReviews] = useState([]);
   const [averageRating, setAverageRating] = useState(0);
@@ -43,7 +53,7 @@ export default function SimpleSlider() {
   const [reviewMessage, setReviewMessage] = useState("");
   const [reviewError, setReviewError] = useState("");
 
-  const { addToCart } = useCart();
+  const { cartItems, addToCart } = useCart();
 
   useEffect(() => {
     let cancelled = false;
@@ -60,7 +70,9 @@ export default function SimpleSlider() {
       setError("");
       setProduct(null);
       setQuantity(1);
+      setSelectedPackageId("");
       setCartMessage("");
+      setCartError("");
 
       try {
         const response = await fetch(`${API_URL}/api/products/${productId}`);
@@ -73,6 +85,13 @@ export default function SimpleSlider() {
 
         if (!cancelled) {
           setProduct(data);
+
+          const firstPackage =
+            Array.isArray(data.packageOptions) && data.packageOptions.length > 0
+              ? data.packageOptions[0]
+              : null;
+
+          setSelectedPackageId(firstPackage ? String(firstPackage._id) : "");
         }
       } catch (err) {
         if (!cancelled) {
@@ -171,6 +190,7 @@ export default function SimpleSlider() {
       if (response.status === 401) {
         localStorage.removeItem("freshmartCustomerToken");
         localStorage.removeItem("freshmartCustomer");
+
         throw new Error("Your session expired. Please log in again.");
       }
 
@@ -181,6 +201,7 @@ export default function SimpleSlider() {
       setReviewMessage(
         data.message || "Review submitted and awaiting admin approval.",
       );
+
       setComment("");
       setRating(5);
     } catch (err) {
@@ -190,17 +211,90 @@ export default function SimpleSlider() {
     }
   }
 
+  // Get package options from the backend response.
+  const packageOptions =
+    product && Array.isArray(product.packageOptions)
+      ? product.packageOptions
+      : [];
+
+  const selectedPackage =
+    packageOptions.length > 0
+      ? packageOptions.find(
+          (option) => String(option._id) === selectedPackageId,
+        ) || packageOptions[0]
+      : null;
+
+  const activePackageId = selectedPackage ? String(selectedPackage._id) : null;
+
+  const stock = product
+    ? Number(selectedPackage ? selectedPackage.stock : product.stock) || 0
+    : 0;
+
+  const originalPrice = product
+    ? Number(selectedPackage ? selectedPackage.price : product.price) || 0
+    : 0;
+
+  const discountedPrice = product
+    ? Number(
+        selectedPackage
+          ? (selectedPackage.discountedPrice ?? selectedPackage.price)
+          : (product.discountedPrice ?? product.price),
+      ) || 0
+    : 0;
+
+  const discountPercent = product ? Number(product.discountPercent) || 0 : 0;
+
+  const packageLabel = selectedPackage
+    ? `${selectedPackage.size} ${selectedPackage.unit}`
+    : "";
+
+  const cartKey = product
+    ? `${product._id}:${activePackageId || "standard"}`
+    : "";
+
+  const existingCartItem = cartItems.find((item) => item.cartKey === cartKey);
+
+  const quantityAlreadyInCart = existingCartItem?.quantity || 0;
+
+  const remainingStock = Math.max(0, stock - quantityAlreadyInCart);
+
+  function handlePackageChange(event) {
+    setSelectedPackageId(event.target.value);
+    setQuantity(1);
+    setCartMessage("");
+    setCartError("");
+  }
+
   function handleAddToCart() {
-    if (!product || product.stock <= 0) return;
+    setCartMessage("");
+    setCartError("");
 
-    const stock = Number(product.stock) || 0;
-    const quantityToAdd = Math.min(quantity, stock);
-
-    for (let i = 0; i < quantityToAdd; i++) {
-      addToCart(product);
+    if (!product || stock <= 0) {
+      setCartError("This product is currently out of stock.");
+      return;
     }
 
-    setCartMessage(`${quantityToAdd} ${product.name} added to your cart.`);
+    if (remainingStock <= 0) {
+      setCartError(
+        "You already have the maximum available quantity in your cart.",
+      );
+      return;
+    }
+
+    if (quantity > remainingStock) {
+      setCartError(`Only ${remainingStock} more package(s) can be added.`);
+      return;
+    }
+
+    for (let index = 0; index < quantity; index += 1) {
+      addToCart(product, activePackageId);
+    }
+
+    setCartMessage(
+      `${quantity} × ${product.name}${
+        packageLabel ? ` (${packageLabel})` : ""
+      } added to your cart.`,
+    );
   }
 
   if (loading) {
@@ -219,15 +313,19 @@ export default function SimpleSlider() {
     return (
       <>
         <TopBar />
+
         <div className="container py-5 text-center">
           <h4>Product unavailable</h4>
+
           <p className="text-muted">
             {error || "We couldn't find this product."}
           </p>
+
           <Link to="/search" className="btn btn-success">
             Search Products
           </Link>
         </div>
+
         <Footer />
       </>
     );
@@ -239,7 +337,6 @@ export default function SimpleSlider() {
 
       <div className="container mt-5">
         <div className="row align-items-start">
-          {/* One image per product */}
           <div className="col-md-6">
             <div className="border rounded-3 p-3 bg-white">
               <img
@@ -263,13 +360,60 @@ export default function SimpleSlider() {
 
             <h1 className="fw-bold display-5">{product.name}</h1>
 
-            <div className="d-flex align-items-center gap-2 mt-3">
-              <span className="fw-bold fs-1">₹{product.price}</span>
+            <div className="d-flex align-items-center gap-3 mt-3 flex-wrap">
+              <span className="fw-bold fs-1 text-success">
+                ₹{formatPrice(discountedPrice)}
+              </span>
+
+              {discountPercent > 0 && (
+                <>
+                  <span className="text-muted text-decoration-line-through fs-5">
+                    ₹{formatPrice(originalPrice)}
+                  </span>
+
+                  <span className="badge bg-success fs-6">
+                    {discountPercent}% OFF
+                  </span>
+                </>
+              )}
             </div>
 
+            {packageOptions.length > 0 && (
+              <div className="mt-4">
+                <label
+                  htmlFor="productPackage"
+                  className="form-label fw-semibold"
+                >
+                  Select Package Size
+                </label>
+
+                <select
+                  id="productPackage"
+                  className="form-select"
+                  style={{ maxWidth: "300px" }}
+                  value={activePackageId || ""}
+                  onChange={handlePackageChange}
+                >
+                  {packageOptions.map((option) => (
+                    <option key={option._id} value={String(option._id)}>
+                      {option.size} {option.unit}
+                      {" — "}₹
+                      {formatPrice(option.discountedPrice ?? option.price)}
+                      {Number(option.stock) <= 0 ? " (Out of Stock)" : ""}
+                    </option>
+                  ))}
+                </select>
+
+                <p className="small text-muted mt-2 mb-0">
+                  Price shown is for the selected package.
+                </p>
+              </div>
+            )}
+
             {totalReviews > 0 && (
-              <div className="mt-2">
+              <div className="mt-3">
                 <StarRating rating={averageRating} />
+
                 <span className="text-muted ms-2">
                   {averageRating.toFixed(1)} ({totalReviews} reviews)
                 </span>
@@ -281,13 +425,25 @@ export default function SimpleSlider() {
                 "Fresh quality products for your everyday needs."}
             </p>
 
+            <div className="mt-3">
+              <span
+                className={
+                  stock > 0
+                    ? "text-success fw-semibold"
+                    : "text-danger fw-semibold"
+                }
+              >
+                {stock > 0 ? `In Stock (${stock} available)` : "Out of Stock"}
+              </span>
+            </div>
+
             <div className="d-flex align-items-center gap-3 mt-4 flex-wrap">
               <div className="border rounded d-flex align-items-center px-2 py-1">
                 <button
                   type="button"
                   className="btn"
                   onClick={() =>
-                    setQuantity((previous) => (previous > 1 ? previous - 1 : 1))
+                    setQuantity((previous) => Math.max(1, previous - 1))
                   }
                   aria-label="Decrease quantity"
                   disabled={quantity <= 1}
@@ -302,11 +458,11 @@ export default function SimpleSlider() {
                   className="btn"
                   onClick={() =>
                     setQuantity((previous) =>
-                      Math.min(previous + 1, Number(product.stock) || 1),
+                      Math.min(previous + 1, Math.max(1, remainingStock)),
                     )
                   }
                   aria-label="Increase quantity"
-                  disabled={quantity >= product.stock || product.stock <= 0}
+                  disabled={remainingStock <= 0 || quantity >= remainingStock}
                 >
                   +
                 </button>
@@ -316,10 +472,17 @@ export default function SimpleSlider() {
                 type="button"
                 className="btn btn-success px-4 py-2 fw-bold"
                 onClick={handleAddToCart}
-                disabled={product.stock <= 0}
+                disabled={
+                  stock <= 0 || remainingStock <= 0 || quantity > remainingStock
+                }
               >
                 <i className="bi bi-cart-plus me-2"></i>
-                {product.stock > 0 ? "Add to Cart" : "Out of Stock"}
+
+                {stock <= 0
+                  ? "Out of Stock"
+                  : remainingStock <= 0
+                    ? "Maximum in Cart"
+                    : "Add to Cart"}
               </button>
             </div>
 
@@ -329,13 +492,23 @@ export default function SimpleSlider() {
               </div>
             )}
 
+            {cartError && (
+              <div className="alert alert-danger mt-3" role="alert">
+                {cartError}
+              </div>
+            )}
+
             <div className="text-muted fw-bold mt-4">
               <p>Product ID: {product._id}</p>
+
               <p>
-                Availability:{" "}
-                {product.stock > 0 ? "In Stock" : "Currently unavailable"}
+                Availability: {stock > 0 ? "In Stock" : "Currently unavailable"}
               </p>
+
+              {packageLabel && <p>Selected Package: {packageLabel}</p>}
+
               <p>Category: {product.category}</p>
+
               <p>Shipping: Delivery details will be confirmed at checkout.</p>
             </div>
           </div>
@@ -366,21 +539,35 @@ export default function SimpleSlider() {
           {activeTab === "details" && (
             <div>
               <h3>Product Details</h3>
+
               <p>
                 {product.description ||
                   `${product.name} is available at FreshMart for your everyday shopping needs.`}
               </p>
 
               <h6>Storage Tips</h6>
+
               <p>Follow the storage instructions on the product packaging.</p>
 
               <h6>Category</h6>
               <p>{product.category}</p>
 
+              <h6>Selected Package</h6>
+              <p>{packageLabel || "Standard"}</p>
+
               <h6>Price</h6>
-              <p>₹{product.price}</p>
+
+              <p>
+                ₹{formatPrice(discountedPrice)}
+                {discountPercent > 0 && (
+                  <span className="text-muted ms-2">
+                    ({discountPercent}% discount applied)
+                  </span>
+                )}
+              </p>
 
               <h6>Disclaimer</h6>
+
               <p>
                 Product images are illustrative. Packaging may vary from the
                 actual item.
@@ -391,11 +578,33 @@ export default function SimpleSlider() {
           {activeTab === "information" && (
             <div>
               <h3>Product Information</h3>
+
               <p>
                 {product.description ||
                   "No additional information is available for this product yet."}
               </p>
-              <p>Available stock: {product.stock ?? 0}</p>
+
+              <p>Selected package: {packageLabel || "Standard"}</p>
+
+              <p>Available stock: {stock}</p>
+
+              {packageOptions.length > 0 && (
+                <>
+                  <h6>Available Package Options</h6>
+
+                  <ul>
+                    {packageOptions.map((option) => (
+                      <li key={option._id}>
+                        {option.size} {option.unit}
+                        {" — "}₹
+                        {formatPrice(option.discountedPrice ?? option.price)}
+                        {" — "}
+                        {option.stock} in stock
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
           )}
 
@@ -408,9 +617,11 @@ export default function SimpleSlider() {
                   {totalReviews > 0 ? (
                     <p className="text-muted mb-0">
                       <StarRating rating={averageRating} />
+
                       <span className="ms-2">
                         {averageRating.toFixed(1)} out of 5 · {totalReviews}{" "}
-                        approved review{totalReviews === 1 ? "" : "s"}
+                        approved review
+                        {totalReviews === 1 ? "" : "s"}
                       </span>
                     </p>
                   ) : (
@@ -443,6 +654,7 @@ export default function SimpleSlider() {
               ) : reviews.length === 0 ? (
                 <div className="border rounded-3 p-4 text-center mb-4">
                   <i className="bi bi-chat-square-text fs-2 text-muted"></i>
+
                   <p className="text-muted mt-2 mb-0">
                     Approved customer reviews will appear here.
                   </p>
@@ -456,6 +668,7 @@ export default function SimpleSlider() {
                     >
                       <div className="d-flex justify-content-between flex-wrap gap-2">
                         <strong>{review.customerName}</strong>
+
                         <small className="text-muted">
                           {new Date(review.createdAt).toLocaleDateString(
                             "en-IN",
@@ -472,7 +685,12 @@ export default function SimpleSlider() {
                         <StarRating rating={review.rating} />
                       </div>
 
-                      <p className="mb-0" style={{ whiteSpace: "pre-wrap" }}>
+                      <p
+                        className="mb-0"
+                        style={{
+                          whiteSpace: "pre-wrap",
+                        }}
+                      >
                         {review.comment}
                       </p>
                     </div>
@@ -483,6 +701,7 @@ export default function SimpleSlider() {
               <div className="card border-0 shadow-sm rounded-4 mt-4">
                 <div className="card-body p-4">
                   <h4 className="fw-bold mb-2">Write a Review</h4>
+
                   <p className="text-muted">
                     Reviews are checked by our team before they are published.
                     You must have a delivered order containing this product.
@@ -497,6 +716,7 @@ export default function SimpleSlider() {
                   {reviewError && (
                     <div className="alert alert-danger" role="alert">
                       {reviewError}
+
                       {reviewError.toLowerCase().includes("log in") && (
                         <>
                           {" "}

@@ -1,15 +1,211 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useCart } from "../context/CartContext";
+import {
+  getProductPricing,
+  getPackageOptions,
+  formatPrice,
+} from "../utils/pricing";
 import "../styles/products.css";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+).replace(/\/+$/, "");
+
 const FALLBACK_IMAGE = "/images/products/product-img-1.jpg";
+
+function ProductCard({
+  product,
+  cartItems,
+  addToCart,
+  increaseQuantity,
+  decreaseQuantity,
+}) {
+  const packageOptions = getPackageOptions(product);
+
+  const [selectedPackageId, setSelectedPackageId] = useState(
+    packageOptions.length > 0 ? String(packageOptions[0]._id) : "",
+  );
+
+  const activePackageId = packageOptions.length > 0 ? selectedPackageId : null;
+
+  const pricing = getProductPricing(product, activePackageId);
+
+  const category =
+    typeof product.category === "string"
+      ? product.category
+      : product.category?.name || "";
+
+  const cartKey = `${product._id}:${activePackageId || "standard"}`;
+
+  const cartItem = cartItems.find((item) => item.cartKey === cartKey);
+
+  const cartQuantity = Number(cartItem?.quantity || 0);
+
+  const stock = Number(pricing?.stock || 0);
+
+  const isOutOfStock = stock <= 0;
+
+  const reachedStockLimit = stock > 0 && cartQuantity >= stock;
+
+  function handlePackageChange(event) {
+    setSelectedPackageId(event.target.value);
+  }
+
+  function handleAddToCart() {
+    if (!pricing || isOutOfStock) {
+      return;
+    }
+
+    addToCart(product, activePackageId);
+  }
+
+  function handleIncrease() {
+    if (reachedStockLimit) {
+      return;
+    }
+
+    increaseQuantity(cartKey);
+  }
+
+  function handleDecrease() {
+    decreaseQuantity(cartKey);
+  }
+
+  return (
+    <article className="product-card">
+      <Link
+        to={`/product?id=${product._id}`}
+        className="product-details-link"
+        aria-label={`View ${product.name} details`}
+      >
+        <div className="product-image-container">
+          <img
+            src={product.image || FALLBACK_IMAGE}
+            className="product-image"
+            alt={product.name}
+            loading="lazy"
+            onError={(event) => {
+              event.currentTarget.onerror = null;
+              event.currentTarget.src = FALLBACK_IMAGE;
+            }}
+          />
+        </div>
+
+        <div className="product-information">
+          <small className="product-category">{category}</small>
+
+          <h3 className="product-title" title={product.name}>
+            {product.name}
+          </h3>
+        </div>
+      </Link>
+
+      {packageOptions.length > 0 && (
+        <div className="px-3 mt-2">
+          <label
+            htmlFor={`package-${product._id}`}
+            className="small text-muted d-block mb-1"
+          >
+            Package Size
+          </label>
+
+          <select
+            id={`package-${product._id}`}
+            className="form-select form-select-sm"
+            value={selectedPackageId}
+            onChange={handlePackageChange}
+            aria-label={`Select package size for ${product.name}`}
+          >
+            {packageOptions.map((option) => (
+              <option key={option._id} value={String(option._id)}>
+                {option.size} {option.unit}
+                {" — "}₹{formatPrice(option.discountedPrice ?? option.price)}
+                {Number(option.stock) <= 0 ? " (Out of Stock)" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div className="product-card-bottom">
+        <div>
+          {pricing && (
+            <>
+              <strong className="product-price d-block">
+                ₹{formatPrice(pricing.discountedPrice)}
+              </strong>
+
+              {pricing.discountPercent > 0 && (
+                <div className="d-flex align-items-center gap-2 flex-wrap mt-1">
+                  <small className="text-muted text-decoration-line-through">
+                    ₹{formatPrice(pricing.originalPrice)}
+                  </small>
+
+                  <span className="badge bg-success">
+                    {pricing.discountPercent}% OFF
+                  </span>
+                </div>
+              )}
+
+              {isOutOfStock && (
+                <small className="text-danger d-block mt-1">Out of Stock</small>
+              )}
+            </>
+          )}
+        </div>
+
+        {!cartItem ? (
+          <button
+            type="button"
+            className="btn btn-success btn-sm product-add-button"
+            onClick={handleAddToCart}
+            aria-label={`Add ${product.name} to cart`}
+            disabled={isOutOfStock || !pricing}
+          >
+            {isOutOfStock ? (
+              "Sold Out"
+            ) : (
+              <>
+                <i className="bi bi-plus-lg me-1" />
+                Add
+              </>
+            )}
+          </button>
+        ) : (
+          <div className="product-quantity-controls">
+            <button
+              type="button"
+              className="btn btn-success btn-sm"
+              onClick={handleDecrease}
+              aria-label={`Decrease ${product.name} quantity`}
+            >
+              −
+            </button>
+
+            <span aria-live="polite">{cartQuantity}</span>
+
+            <button
+              type="button"
+              className="btn btn-success btn-sm"
+              onClick={handleIncrease}
+              aria-label={`Increase ${product.name} quantity`}
+              disabled={reachedStockLimit}
+            >
+              +
+            </button>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
 
 function Products({ selectedCategory = "", searchText = "" }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
 
   const { cartItems, addToCart, increaseQuantity, decreaseQuantity } =
     useCart();
@@ -55,7 +251,7 @@ function Products({ selectedCategory = "", searchText = "" }) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [retryCount]);
 
   const search = (searchText || "").trim().toLowerCase();
 
@@ -112,6 +308,7 @@ function Products({ selectedCategory = "", searchText = "" }) {
       {loading && (
         <div className="text-center py-5" role="status">
           <div className="spinner-border text-success" aria-hidden="true" />
+
           <p className="text-muted mt-2">Loading products...</p>
         </div>
       )}
@@ -119,10 +316,11 @@ function Products({ selectedCategory = "", searchText = "" }) {
       {!loading && error && (
         <div className="alert alert-warning" role="alert">
           {error}
+
           <button
             type="button"
             className="btn btn-sm btn-outline-success ms-3"
-            onClick={() => window.location.reload()}
+            onClick={() => setRetryCount((previous) => previous + 1)}
           >
             Retry
           </button>
@@ -132,7 +330,9 @@ function Products({ selectedCategory = "", searchText = "" }) {
       {!loading && !error && filteredProducts.length === 0 && (
         <div className="text-center py-5">
           <i className="bi bi-basket3 display-4 text-muted" />
+
           <h5 className="mt-3">No products found</h5>
+
           <p className="text-muted">
             Try another search or choose a different category.
           </p>
@@ -141,85 +341,16 @@ function Products({ selectedCategory = "", searchText = "" }) {
 
       {!loading && !error && filteredProducts.length > 0 && (
         <div className="products-grid">
-          {filteredProducts.map((product) => {
-            const cartItem = cartItems.find((item) => item._id === product._id);
-
-            const category =
-              typeof product.category === "string"
-                ? product.category
-                : product.category?.name || "";
-
-            return (
-              <article className="product-card" key={product._id}>
-                <Link
-                  to={`/product?id=${product._id}`}
-                  className="product-details-link"
-                  aria-label={`View ${product.name} details`}
-                >
-                  <div className="product-image-container">
-                    <img
-                      src={product.image || FALLBACK_IMAGE}
-                      className="product-image"
-                      alt={product.name}
-                      loading="lazy"
-                      onError={(event) => {
-                        event.currentTarget.onerror = null;
-                        event.currentTarget.src = FALLBACK_IMAGE;
-                      }}
-                    />
-                  </div>
-
-                  <div className="product-information">
-                    <small className="product-category">{category}</small>
-
-                    <h3 className="product-title" title={product.name}>
-                      {product.name}
-                    </h3>
-                  </div>
-                </Link>
-
-                <div className="product-card-bottom">
-                  <strong className="product-price">
-                    ₹{Number(product.price || 0).toLocaleString("en-IN")}
-                  </strong>
-
-                  {!cartItem ? (
-                    <button
-                      type="button"
-                      className="btn btn-success btn-sm product-add-button"
-                      onClick={() => addToCart(product)}
-                      aria-label={`Add ${product.name} to cart`}
-                    >
-                      <i className="bi bi-plus-lg me-1" />
-                      Add
-                    </button>
-                  ) : (
-                    <div className="product-quantity-controls">
-                      <button
-                        type="button"
-                        className="btn btn-success btn-sm"
-                        onClick={() => decreaseQuantity(product._id)}
-                        aria-label={`Decrease ${product.name} quantity`}
-                      >
-                        −
-                      </button>
-
-                      <span aria-live="polite">{cartItem.quantity}</span>
-
-                      <button
-                        type="button"
-                        className="btn btn-success btn-sm"
-                        onClick={() => increaseQuantity(product._id)}
-                        aria-label={`Increase ${product.name} quantity`}
-                      >
-                        +
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+          {filteredProducts.map((product) => (
+            <ProductCard
+              key={product._id}
+              product={product}
+              cartItems={cartItems}
+              addToCart={addToCart}
+              increaseQuantity={increaseQuantity}
+              decreaseQuantity={decreaseQuantity}
+            />
+          ))}
         </div>
       )}
     </section>

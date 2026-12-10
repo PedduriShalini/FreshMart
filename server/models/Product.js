@@ -1,7 +1,40 @@
 
 const mongoose = require("mongoose");
 
-// Define the structure of a FreshMart product
+// Package size and pricing options for each product
+const packageOptionSchema = new mongoose.Schema(
+  {
+    size: {
+      type: Number,
+      required: true,
+      min: 0.001,
+    },
+
+    unit: {
+      type: String,
+      required: true,
+      enum: ["g", "kg", "ml", "L", "piece", "pack"],
+    },
+
+    // Original price before category discount
+    price: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+
+    // Stock available for this package
+    stock: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
+  },
+  { _id: true }
+);
+
+// Main product schema
 const productSchema = new mongoose.Schema(
   {
     name: {
@@ -16,10 +49,24 @@ const productSchema = new mongoose.Schema(
       trim: true,
     },
 
+    // Legacy price field for existing products
     price: {
       type: Number,
       required: true,
       min: 0,
+    },
+
+    // Legacy stock field for existing products
+    stock: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    // New package options
+    packageOptions: {
+      type: [packageOptionSchema],
+      default: [],
     },
 
     image: {
@@ -32,12 +79,6 @@ const productSchema = new mongoose.Schema(
       default: "",
     },
 
-    stock: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-
     featured: {
       type: Boolean,
       default: false,
@@ -48,7 +89,6 @@ const productSchema = new mongoose.Schema(
   }
 );
 
-// Create and export the Product model
-const Product = mongoose.model("Product", productSchema);
-
-module.exports = Product;
+module.exports =
+  mongoose.models.Product ||
+  mongoose.model("Product", productSchema);

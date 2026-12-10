@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+).replace(/\/+$/, "");
 
 const EMPTY_ADDRESS = {
   name: "",
@@ -13,21 +15,33 @@ const EMPTY_ADDRESS = {
   pincode: "",
 };
 
+function roundPrice(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+function formatPrice(value) {
+  return Number(value || 0).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 function Checkout() {
   const navigate = useNavigate();
-  const { cartItems, cartCount, cartTotal, clearCart } = useCart();
+
+  const { cartItems, clearCart } = useCart();
 
   const [formData, setFormData] = useState(EMPTY_ADDRESS);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
   const [addressLoading, setAddressLoading] = useState(true);
   const [addressLoaded, setAddressLoaded] = useState(false);
   const [addressMessage, setAddressMessage] = useState("");
 
-  const subtotal = Number(cartTotal) || 0;
-  const deliveryCharge = subtotal === 0 || subtotal >= 500 ? 0 : 40;
-  const gst = Math.round(subtotal * 0.05 * 100) / 100;
-  const grandTotal = Math.round((subtotal + deliveryCharge + gst) * 100) / 100;
+  const [products, setProducts] = useState([]);
+  const [pricesLoading, setPricesLoading] = useState(true);
+  const [pricesError, setPricesError] = useState("");
 
   // Load the customer's saved delivery address.
   useEffect(() => {
@@ -36,7 +50,6 @@ function Checkout() {
     async function loadSavedAddress() {
       const token = localStorage.getItem("freshmartCustomerToken");
 
-      // Allow the form to open, but require login when placing an order.
       if (!token) {
         let customerName = "";
 
@@ -44,6 +57,7 @@ function Checkout() {
           const customer = JSON.parse(
             localStorage.getItem("freshmartCustomer") || "null",
           );
+
           customerName = customer?.name || "";
         } catch {
           customerName = "";
@@ -54,6 +68,7 @@ function Checkout() {
             ...EMPTY_ADDRESS,
             name: customerName,
           });
+
           setAddressLoading(false);
         }
 
@@ -86,7 +101,9 @@ function Checkout() {
             data.address.city,
             data.address.state,
             data.address.pincode,
-          ].every((value) => Boolean(value?.trim()));
+          ].every(
+            (value) => typeof value === "string" && value.trim().length > 0,
+          );
 
           setFormData({
             ...EMPTY_ADDRESS,
@@ -117,6 +134,184 @@ function Checkout() {
     };
   }, []);
 
+  // Fetch fresh prices and stock from the backend.
+  async function refreshProducts() {
+    setPricesLoading(true);
+    setPricesError("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/products`, {
+        cache: "no-store",
+      });
+
+      if (!response.ok) {
+        throw new Error("Unable to refresh product prices.");
+      }
+
+      const data = await response.json();
+
+      if (!Array.isArray(data)) {
+        throw new Error("Invalid product information received.");
+      }
+
+      setProducts(data);
+      return data;
+    } catch (err) {
+      setPricesError(err.message || "Unable to verify current prices.");
+
+      setProducts([]);
+      return null;
+    } finally {
+      setPricesLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    refreshProducts();
+  }, []);
+
+  // Match each cart entry to its current product and package.
+  const checkoutItems = useMemo(() => {
+    const productMap = new Map(
+      products.map((product) => [String(product._id), product]),
+    );
+
+    return cartItems.map((item) => {
+      const product = productMap.get(String(item._id));
+
+      const packageOptionId = item.packageOptionId || null;
+
+      if (!product) {
+        return {
+          ...item,
+          packageOptionId,
+          unavailable: true,
+          issue: "Product is no longer available.",
+        };
+      }
+
+      const options = Array.isArray(product.packageOptions)
+        ? product.packageOptions
+        : [];
+
+      let selectedPackage = null;
+
+      if (options.length > 0) {
+        selectedPackage = options.find(
+          (option) => String(option._id) === String(packageOptionId),
+        );
+
+        if (!selectedPackage) {
+          return {
+            ...item,
+            packageOptionId,
+            unavailable: true,
+            issue:
+              "This package is no longer available. Please select a package again.",
+          };
+        }
+      } else if (packageOptionId) {
+        return {
+          ...item,
+          packageOptionId,
+          unavailable: true,
+          issue: "The selected package is no longer available.",
+        };
+      }
+
+      const originalPrice = Number(
+        selectedPackage ? selectedPackage.price : product.price,
+      );
+
+      const discountedPrice = Number(
+        selectedPackage
+          ? selectedPackage.discountedPrice
+          : product.discountedPrice,
+      );
+
+      const stock = Number(
+        selectedPackage ? selectedPackage.stock : product.stock,
+      );
+
+      const quantity = Number(item.quantity);
+
+      const validPricing =
+        Number.isFinite(originalPrice) &&
+        originalPrice >= 0 &&
+        Number.isFinite(discountedPrice) &&
+        discountedPrice >= 0;
+
+      const validQuantity = Number.isInteger(quantity) && quantity > 0;
+
+      const validStock = Number.isInteger(stock) && stock >= 0;
+
+      let issue = "";
+
+      if (!validPricing) {
+        issue = "Current pricing is unavailable.";
+      } else if (!validQuantity) {
+        issue = "Invalid quantity. Please update your cart.";
+      } else if (!validStock || stock < quantity) {
+        issue = `Only ${
+          validStock ? stock : 0
+        } available. Please update your cart.`;
+      }
+
+      return {
+        ...item,
+        name: product.name,
+        category: product.category,
+        packageOptionId,
+        size: selectedPackage ? selectedPackage.size : null,
+        unit: selectedPackage ? selectedPackage.unit : null,
+        originalPrice,
+        discountPercent: Number(product.discountPercent) || 0,
+        price: discountedPrice,
+        stock,
+        quantity,
+        unavailable: Boolean(issue),
+        issue,
+      };
+    });
+  }, [products, cartItems]);
+
+  const hasUnavailableItems = checkoutItems.some((item) => item.unavailable);
+
+  const cartCount = checkoutItems.reduce(
+    (total, item) => total + Number(item.quantity || 0),
+    0,
+  );
+
+  const subtotal = roundPrice(
+    checkoutItems.reduce((total, item) => {
+      if (item.unavailable) {
+        return total;
+      }
+
+      return total + Number(item.price) * Number(item.quantity);
+    }, 0),
+  );
+
+  const deliveryCharge = subtotal === 0 || subtotal >= 500 ? 0 : 40;
+
+  const gst = roundPrice(subtotal * 0.05);
+
+  const grandTotal = roundPrice(subtotal + deliveryCharge + gst);
+
+  const totalSavings = roundPrice(
+    checkoutItems.reduce((total, item) => {
+      if (item.unavailable) {
+        return total;
+      }
+
+      return (
+        total +
+        Math.max(0, Number(item.originalPrice) - Number(item.price)) *
+          Number(item.quantity)
+      );
+    }, 0),
+  );
+
   function handleChange(event) {
     const { name, value } = event.target;
 
@@ -133,12 +328,19 @@ function Checkout() {
     setError("");
     setAddressMessage("");
 
-    if (loading) {
+    if (loading || pricesLoading || addressLoading) {
       return;
     }
 
     if (cartItems.length === 0) {
       setError("Your cart is empty.");
+      return;
+    }
+
+    if (pricesError || hasUnavailableItems) {
+      setError(
+        "Some product prices or stock quantities need updating. Please review your cart.",
+      );
       return;
     }
 
@@ -175,10 +377,76 @@ function Checkout() {
       return;
     }
 
-    try {
-      setLoading(true);
+    setLoading(true);
 
-      // Save the address first so it can be reused next time.
+    try {
+      // Verify prices and stock once more immediately
+      // before submitting the order.
+      const productResponse = await fetch(`${API_URL}/api/products`, {
+        cache: "no-store",
+      });
+
+      if (!productResponse.ok) {
+        throw new Error("Unable to verify current stock. Please try again.");
+      }
+
+      const latestProducts = await productResponse.json();
+
+      if (!Array.isArray(latestProducts)) {
+        throw new Error("Invalid product information received.");
+      }
+
+      const latestProductMap = new Map(
+        latestProducts.map((product) => [String(product._id), product]),
+      );
+
+      for (const item of cartItems) {
+        const product = latestProductMap.get(String(item._id));
+
+        if (!product) {
+          throw new Error(
+            `${item.name} is no longer available. Please update your cart.`,
+          );
+        }
+
+        const options = Array.isArray(product.packageOptions)
+          ? product.packageOptions
+          : [];
+
+        let stock;
+
+        if (options.length > 0) {
+          const selectedPackage = options.find(
+            (option) => String(option._id) === String(item.packageOptionId),
+          );
+
+          if (!selectedPackage) {
+            throw new Error(
+              `The selected package for ${item.name} is unavailable. Please update your cart.`,
+            );
+          }
+
+          stock = Number(selectedPackage.stock);
+        } else {
+          if (item.packageOptionId) {
+            throw new Error(
+              `The selected package for ${item.name} is unavailable.`,
+            );
+          }
+
+          stock = Number(product.stock);
+        }
+
+        if (!Number.isInteger(stock) || stock < Number(item.quantity)) {
+          throw new Error(
+            `Insufficient stock for ${item.name}. Please update your cart.`,
+          );
+        }
+      }
+
+      setProducts(latestProducts);
+
+      // Preserve the existing saved-address workflow.
       const addressResponse = await fetch(`${API_URL}/api/auth/address`, {
         method: "PATCH",
         headers: {
@@ -196,7 +464,8 @@ function Checkout() {
         );
       }
 
-      // Create the order using the existing order API.
+      // Send only product identifiers, package IDs
+      // and quantities. The backend calculates prices.
       const orderResponse = await fetch(`${API_URL}/api/orders`, {
         method: "POST",
         headers: {
@@ -206,7 +475,8 @@ function Checkout() {
         body: JSON.stringify({
           items: cartItems.map((item) => ({
             productId: item._id,
-            quantity: item.quantity,
+            packageOptionId: item.packageOptionId || null,
+            quantity: Number(item.quantity),
           })),
           deliveryAddress: address,
           paymentMethod: "COD",
@@ -232,7 +502,9 @@ function Checkout() {
       clearCart();
 
       navigate(`/order-confirmation/${orderData.order._id}`, {
-        state: { order: orderData.order },
+        state: {
+          order: orderData.order,
+        },
       });
     } catch (err) {
       setError(err.message || "Something went wrong. Please try again.");
@@ -245,10 +517,13 @@ function Checkout() {
     return (
       <div className="container py-5 text-center">
         <i className="bi bi-cart3 display-3 text-muted"></i>
+
         <h3 className="mt-3">Your cart is empty</h3>
+
         <p className="text-muted">
           Add products before proceeding to checkout.
         </p>
+
         <Link to="/" className="btn btn-success">
           Continue Shopping
         </Link>
@@ -265,8 +540,10 @@ function Checkout() {
         </Link>
 
         <h2 className="fw-bold mt-3">Checkout</h2>
+
         <p className="text-muted mb-4">
-          Review your delivery details before placing your order.
+          Review your packages, prices and delivery details before placing your
+          order.
         </p>
 
         <form onSubmit={handleSubmit}>
@@ -311,6 +588,7 @@ function Checkout() {
                   <label htmlFor="name" className="form-label">
                     Full name
                   </label>
+
                   <input
                     id="name"
                     name="name"
@@ -326,6 +604,7 @@ function Checkout() {
                   <label htmlFor="phone" className="form-label">
                     Mobile number
                   </label>
+
                   <input
                     id="phone"
                     name="phone"
@@ -345,6 +624,7 @@ function Checkout() {
                   <label htmlFor="address" className="form-label">
                     House number and street
                   </label>
+
                   <textarea
                     id="address"
                     name="address"
@@ -362,6 +642,7 @@ function Checkout() {
                     <label htmlFor="city" className="form-label">
                       City
                     </label>
+
                     <input
                       id="city"
                       name="city"
@@ -377,6 +658,7 @@ function Checkout() {
                     <label htmlFor="state" className="form-label">
                       State
                     </label>
+
                     <input
                       id="state"
                       name="state"
@@ -392,6 +674,7 @@ function Checkout() {
                     <label htmlFor="pincode" className="form-label">
                       PIN code
                     </label>
+
                     <input
                       id="pincode"
                       name="pincode"
@@ -428,8 +711,10 @@ function Checkout() {
                       defaultChecked
                       disabled
                     />
+
                     <label className="form-check-label" htmlFor="cod">
                       <strong>Cash on Delivery</strong>
+
                       <div className="small text-muted">
                         Pay when your order arrives.
                       </div>
@@ -443,60 +728,156 @@ function Checkout() {
               <div className="card border-0 shadow-sm p-4">
                 <h5 className="fw-bold mb-3">Order Summary</h5>
 
-                {cartItems.map((item) => (
-                  <div
-                    className="d-flex justify-content-between gap-3 mb-3"
-                    key={item._id}
-                  >
-                    <div>
-                      <div className="fw-medium">{item.name}</div>
-                      <small className="text-muted">
-                        Quantity: {item.quantity}
-                      </small>
-                    </div>
-                    <span className="text-nowrap">
-                      ₹{(Number(item.price) * Number(item.quantity)).toFixed(2)}
-                    </span>
-                  </div>
-                ))}
+                {pricesLoading && (
+                  <p className="text-muted" role="status">
+                    Checking current prices and stock...
+                  </p>
+                )}
 
-                <hr />
+                {pricesError && (
+                  <div className="alert alert-danger">
+                    {pricesError}
+
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-danger d-block mt-2"
+                      onClick={refreshProducts}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {!pricesLoading &&
+                  checkoutItems.map((item) => {
+                    const packageLabel =
+                      item.size !== null && item.size !== undefined && item.unit
+                        ? `${item.size} ${item.unit}`
+                        : "Standard";
+
+                    const lineTotal = roundPrice(
+                      Number(item.price) * Number(item.quantity),
+                    );
+
+                    return (
+                      <div
+                        key={
+                          item.cartKey ||
+                          `${item._id}:${item.packageOptionId || "standard"}`
+                        }
+                        className="border-bottom pb-3 mb-3"
+                      >
+                        <div className="d-flex justify-content-between gap-3">
+                          <div>
+                            <div className="fw-semibold">{item.name}</div>
+
+                            <small className="text-muted d-block">
+                              {packageLabel}
+                            </small>
+
+                            <small className="text-muted d-block">
+                              Quantity: {item.quantity}
+                            </small>
+
+                            {!item.unavailable &&
+                              Number(item.discountPercent) > 0 && (
+                                <div className="mt-1">
+                                  <small className="text-decoration-line-through text-muted me-2">
+                                    ₹{formatPrice(item.originalPrice)}
+                                  </small>
+
+                                  <span className="badge bg-success">
+                                    {item.discountPercent}% OFF
+                                  </span>
+                                </div>
+                              )}
+                          </div>
+
+                          <span className="text-nowrap fw-semibold">
+                            {item.unavailable
+                              ? "Unavailable"
+                              : `₹${formatPrice(lineTotal)}`}
+                          </span>
+                        </div>
+
+                        {item.unavailable && (
+                          <p className="small text-danger mt-2 mb-0">
+                            {item.issue}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                {hasUnavailableItems && !pricesLoading && (
+                  <div className="alert alert-warning">
+                    Some cart items need attention. Please return to the cart or
+                    shop to update your selection.
+                  </div>
+                )}
 
                 <div className="d-flex justify-content-between mb-2">
                   <span>Total items</span>
                   <span>{cartCount}</span>
                 </div>
 
+                {totalSavings > 0 && (
+                  <div className="d-flex justify-content-between mb-2 text-success">
+                    <span>Category discount savings</span>
+
+                    <span>−₹{formatPrice(totalSavings)}</span>
+                  </div>
+                )}
+
                 <div className="d-flex justify-content-between mb-2">
-                  <span>Subtotal</span>
-                  <span>₹{subtotal.toFixed(2)}</span>
+                  <span>Subtotal (after discounts)</span>
+
+                  <span>₹{formatPrice(subtotal)}</span>
                 </div>
 
                 <div className="d-flex justify-content-between mb-2">
                   <span>Delivery</span>
+
                   <span>
                     {deliveryCharge === 0
                       ? "Free"
-                      : `₹${deliveryCharge.toFixed(2)}`}
+                      : `₹${formatPrice(deliveryCharge)}`}
                   </span>
                 </div>
 
                 <div className="d-flex justify-content-between mb-3">
                   <span>Estimated GST (5%)</span>
-                  <span>₹{gst.toFixed(2)}</span>
+
+                  <span>₹{formatPrice(gst)}</span>
                 </div>
+
+                {subtotal > 0 && subtotal < 500 && (
+                  <p className="small text-muted mb-3">
+                    Add ₹{formatPrice(500 - subtotal)} more for free delivery.
+                  </p>
+                )}
 
                 <hr />
 
                 <div className="d-flex justify-content-between mb-4">
                   <strong>Estimated total</strong>
-                  <strong>₹{grandTotal.toFixed(2)}</strong>
+
+                  <strong className="text-success">
+                    ₹{formatPrice(grandTotal)}
+                  </strong>
                 </div>
 
                 <button
                   type="submit"
                   className="btn btn-success w-100"
-                  disabled={loading || addressLoading}
+                  disabled={
+                    loading ||
+                    addressLoading ||
+                    pricesLoading ||
+                    Boolean(pricesError) ||
+                    hasUnavailableItems ||
+                    cartItems.length === 0
+                  }
                 >
                   {loading
                     ? "Placing Order..."
@@ -504,7 +885,8 @@ function Checkout() {
                 </button>
 
                 <p className="small text-muted mt-3 mb-0">
-                  Final prices and totals are calculated by the server.
+                  Final prices, discounts, stock, GST and delivery charges are
+                  calculated by the server.
                 </p>
               </div>
             </div>

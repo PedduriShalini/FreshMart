@@ -36,12 +36,6 @@ function Sidebar() {
     },
   ];
 
-  const upcomingItems = [
-    {
-      title: "Support",
-      icon: "bi-headset",
-    },
-  ];
 
   return (
     <aside className="sidebar">
